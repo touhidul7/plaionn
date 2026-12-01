@@ -45,28 +45,28 @@ export async function GET() {
         const scope = isSuper
           ? "Global Platform"
           : assigned
-              .map((m) => {
-                const league = m.leagues as unknown as { name: string };
-                return league?.name;
-              })
-              .filter(Boolean)
-              .join(", ") ||
-            user.user_metadata?.scope ||
-            "Unassigned";
+            .map((m) => {
+              const league = m.leagues as unknown as { name: string };
+              return league?.name;
+            })
+            .filter(Boolean)
+            .join(", ") ||
+          user.user_metadata?.scope ||
+          "Unassigned";
 
         const color = isSuper
           ? "#ef4444"
           : userType === "Regular Admin"
-          ? "#f59e0b"
-          : userType === "League Admin"
-          ? "#10b981"
-          : userType === "Team Manager" || userType === "Team Admin / Manager"
-          ? "#3b82f6"
-          : userType === "Referee"
-          ? "#eab308"
-          : userType === "Timekeeper"
-          ? "#06b6d4"
-          : "#8b5cf6";
+            ? "#f59e0b"
+            : userType === "League Admin"
+              ? "#10b981"
+              : userType === "Team Manager" || userType === "Team Admin / Manager"
+                ? "#3b82f6"
+                : userType === "Referee"
+                  ? "#eab308"
+                  : userType === "Timekeeper"
+                    ? "#06b6d4"
+                    : "#8b5cf6";
 
         users.push({
           id: user.id,

@@ -144,7 +144,7 @@ export async function saveLeagueDomainAction({
   if (existing && existing[0]?.message) {
     try {
       existingData = JSON.parse(existing[0].message);
-    } catch {}
+    } catch { }
   }
 
   const newPayload = JSON.stringify({
@@ -359,7 +359,7 @@ export async function saveLeagueBrandingAction({
   if (existing && existing[0]?.message) {
     try {
       existingData = JSON.parse(existing[0].message);
-    } catch {}
+    } catch { }
   }
 
   const newPayload = JSON.stringify({
