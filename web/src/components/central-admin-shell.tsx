@@ -72,7 +72,13 @@ export function CentralAdminShell({
           style={{
             background: "#081017",
             borderBottom: "1px solid #162634",
-            padding: "14px 24px",
+          }}
+        >
+        <div
+          style={{
+            maxWidth: "1360px",
+            margin: "0 auto",
+            padding: "14px 48px",
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
@@ -172,6 +178,7 @@ export function CentralAdminShell({
             <span>Settings</span>
           </button>
         </div>
+        </div>
       </header>
 
       {/* 2. Main Tab Navigation Bar: Horizontal Bar (No Sidebar) */}
@@ -179,12 +186,18 @@ export function CentralAdminShell({
         style={{
           background: "#091219",
           borderBottom: "1px solid #162634",
-          padding: "0 24px",
-          display: "flex",
-          gap: "4px",
-          overflowX: "auto",
         }}
       >
+        <div
+          style={{
+            maxWidth: "1360px",
+            margin: "0 auto",
+            padding: "0 48px",
+            display: "flex",
+            gap: "4px",
+            overflowX: "auto",
+          }}
+        >
         {navTabs.map((item) => {
           const isActive = activeTab === item.key;
           return (
@@ -227,11 +240,12 @@ export function CentralAdminShell({
             </button>
           );
         })}
+        </div>
       </nav>
       </div>
 
       {/* 3. Main Content Body: Standardized Full-Width Layout */}
-      <main style={{ padding: "24px 28px", maxWidth: "1440px", margin: "0 auto" }}>
+      <main style={{ padding: "24px 48px", maxWidth: "1360px", margin: "0 auto" }}>
         {/* Tab 1: Leagues & Domains */}
         {activeTab === "leagues" && (
           <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>

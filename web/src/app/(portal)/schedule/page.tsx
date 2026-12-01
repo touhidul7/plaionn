@@ -58,13 +58,13 @@ export default async function SchedulePage({
   const isPlatform = league.id === "platform";
   const base = await getLeagueData();
 
-  // Fetch public schedule which includes scores
+  // Fetch public schedule which includes scores, plus live game_events goals from back-end
   let publicGames: PublicGame[] = [];
+  const { createServiceClient } = await import("@/lib/supabase/admin");
+  const db = createServiceClient();
+
   if (isPlatform) {
-    // On the main platform homepage, aggregate games from ALL leagues using service client
     try {
-      const { createServiceClient } = await import("@/lib/supabase/admin");
-      const db = createServiceClient();
       const { data: allLeagues } = await db.from("leagues").select("id");
       if (allLeagues && allLeagues.length > 0) {
         const results = await Promise.all(
@@ -84,6 +84,35 @@ export default async function SchedulePage({
     publicGames = (publicGamesData || []) as PublicGame[];
   }
 
+  // Sync live goal counts from game_events if game_results hasn't been finalized yet
+  if (publicGames.length > 0) {
+    const gameIds = publicGames.map((g) => g.game_id);
+    const [eventsRes, voidsRes] = await Promise.all([
+      db
+        .from("game_events")
+        .select("id, game_id, team_entry_id, event_kind")
+        .in("game_id", gameIds)
+        .eq("event_kind", "goal"),
+      db
+        .from("game_event_voids")
+        .select("event_id")
+        .in("game_id", gameIds),
+    ]);
+    const voidSet = new Set((voidsRes.data || []).map((v: any) => v.event_id));
+    const goalEvents = (eventsRes.data || []).filter((e: any) => !voidSet.has(e.id));
+
+    publicGames = publicGames.map((g) => {
+      if (g.home_score !== null && g.away_score !== null) return g;
+      const gGoals = goalEvents.filter((e: any) => e.game_id === g.game_id);
+      if (gGoals.length > 0 || g.status === "completed" || g.status === "in_progress" || g.status === "live") {
+        const hScore = gGoals.filter((e: any) => e.team_entry_id === g.home_entry_id).length;
+        const aScore = gGoals.filter((e: any) => e.team_entry_id === g.away_entry_id).length;
+        return { ...g, home_score: hScore, away_score: aScore };
+      }
+      return g;
+    });
+  }
+
   const completedGames = publicGames.filter(
     (g) => g.home_score !== null && g.away_score !== null
   );
@@ -91,28 +120,6 @@ export default async function SchedulePage({
   if (!user || !canManage || isPlatform) {
     return (
       <main id="main" className="public-portal-container">
-        <div className="page-heading">
-          <div>
-            <p className="eyebrow">FIXTURES &amp; RESULTS</p>
-            <h1>Schedules &amp; Scores</h1>
-            <p>{league.name} · Official game schedules, scores, and live game centre.</p>
-          </div>
-          <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
-            <a
-              className="button button-sm button-outline"
-              href={`/api/calendar?leagueId=${league.id}`}
-              download="schedule.ics"
-              title="Subscribe with Google Calendar, Apple Calendar, or Outlook"
-            >
-              📅 Calendar (.ics)
-            </a>
-            <span className="badge">{publicGames.length} GAMES</span>
-            <span className="badge" style={{ background: "#1a382a", color: "var(--lime)" }}>
-              {completedGames.length} FINAL
-            </span>
-          </div>
-        </div>
-
         <ScheduleFilterView
           games={publicGames}
           leagueName={league.name}

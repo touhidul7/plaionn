@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useState, useRef } from "react";
 
 export interface TickerGameItem {
@@ -31,6 +31,7 @@ export function PublicHeaderClient({
   canManage,
 }: PublicHeaderClientProps) {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
   const scrollRef = useRef<HTMLDivElement>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -49,7 +50,6 @@ export function PublicHeaderClient({
   };
 
   const navLinks = [
-    { href: "/", label: "HOME" },
     { href: "/schedule", label: "SCHEDULE" },
     { href: "/schedule?view=scores", label: "SCORES" },
     { href: "/standings", label: "STANDINGS" },
@@ -59,6 +59,9 @@ export function PublicHeaderClient({
     { href: "/registration", label: "REGISTRATION" },
   ];
 
+  const isScoresView = pathname === "/schedule" && searchParams.get("view") === "scores";
+  const isScheduleView = pathname === "/schedule" && searchParams.get("view") !== "scores";
+
   if (leagueName === "PLAIONN Sports Platform" || pathname === "/plaionn" || leagueId === "platform") {
     return (
       <>
@@ -67,7 +70,7 @@ export function PublicHeaderClient({
             <div
               className="plaionn-header-top-inner"
               style={{
-                maxWidth: "1260px",
+                maxWidth: "1200px",
                 margin: "0 auto",
                 padding: "0 24px",
                 display: "flex",
@@ -149,18 +152,10 @@ export function PublicHeaderClient({
                 const isScores = link.href.includes("view=scores");
                 const isSchedule = link.href === "/schedule";
                 let isActive = false;
-                if (link.href === "/") {
-                  isActive = pathname === "/" || pathname === "/plaionn";
-                } else if (isScores) {
-                  isActive =
-                    pathname === "/schedule" &&
-                    typeof window !== "undefined" &&
-                    window.location.search.includes("view=scores");
+                if (isScores) {
+                  isActive = isScoresView;
                 } else if (isSchedule) {
-                  isActive =
-                    pathname.startsWith("/schedule") &&
-                    (typeof window === "undefined" ||
-                      !window.location.search.includes("view=scores"));
+                  isActive = isScheduleView;
                 } else {
                   isActive = pathname.startsWith(link.href.split("?")[0]);
                 }
@@ -180,25 +175,13 @@ export function PublicHeaderClient({
             </ul>
 
             <div className="plaionn-nav-right">
-              {user ? (
+              {user && (
                 <Link
                   href="/admin"
                   className="button button-sm primary"
                   style={{ fontSize: "12px", padding: "6px 14px", fontWeight: 800 }}
                 >
                   Admin Console ↗
-                </Link>
-              ) : (
-                <Link
-                  href="/registration"
-                  className="button button-sm primary"
-                  style={{
-                    fontSize: "12px",
-                    padding: "6px 16px",
-                    fontWeight: 800,
-                  }}
-                >
-                  Join League
                 </Link>
               )}
             </div>
@@ -371,18 +354,10 @@ export function PublicHeaderClient({
               const isScores = link.href.includes("view=scores");
               const isSchedule = link.href === "/schedule";
               let isActive = false;
-              if (link.href === "/") {
-                isActive = pathname === "/";
-              } else if (isScores) {
-                isActive =
-                  pathname === "/schedule" &&
-                  typeof window !== "undefined" &&
-                  window.location.search.includes("view=scores");
+              if (isScores) {
+                isActive = isScoresView;
               } else if (isSchedule) {
-                isActive =
-                  pathname.startsWith("/schedule") &&
-                  (typeof window === "undefined" ||
-                    !window.location.search.includes("view=scores"));
+                isActive = isScheduleView;
               } else {
                 isActive = pathname.startsWith(link.href.split("?")[0]);
               }
@@ -403,7 +378,7 @@ export function PublicHeaderClient({
 
           {/* Right side actions - Public View Only (Admin login moved to bottom of page per client requirements) */}
           <div className="plaionn-nav-right">
-            {user ? (
+            {user && (
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                 <Link
                   href="/account"
@@ -416,18 +391,6 @@ export function PublicHeaderClient({
                   My Account
                 </Link>
               </div>
-            ) : (
-              <Link
-                href="/registration"
-                className="button button-sm primary"
-                style={{
-                  fontSize: "12px",
-                  padding: "6px 16px",
-                  fontWeight: 800,
-                }}
-              >
-                Join League
-              </Link>
             )}
           </div>
         </div>

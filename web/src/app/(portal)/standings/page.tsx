@@ -79,22 +79,6 @@ export default async function StandingsPage({
 
   return (
     <main id="main" className="public-portal-container">
-      <div className="page-heading">
-        <div>
-          <p className="eyebrow">OFFICIAL TABLE</p>
-          <h1>Standings</h1>
-          <p>{data.league.name} · Official Division Standings</p>
-        </div>
-        <div style={{ display: "flex", gap: "0.5rem" }}>
-          <Link className="button primary" href="/leaders">
-            Player &amp; Goalie Leaders →
-          </Link>
-          <Link className="button" href="/schedule">
-            Schedules &amp; Scores
-          </Link>
-        </div>
-      </div>
-
       <section className="panel">
         <form action="/standings" method="get" className="filter-bar">
           <label>

@@ -71,11 +71,13 @@ export function TheScoreClipsCarousel({
   homeTeam = "Home",
   awayTeam = "Away",
   customClips,
+  allowUpload = false,
 }: {
   gameId?: string;
   homeTeam?: string;
   awayTeam?: string;
   customClips?: ClipItem[];
+  allowUpload?: boolean;
 }) {
   const storageKey = gameId ? `plaionn-reels-${gameId}` : "plaionn-reels";
   const [clips, setClips] = useState<ClipItem[]>(() => {
@@ -190,6 +192,10 @@ export function TheScoreClipsCarousel({
     setActiveReelIndex(0); // Instantly open newly uploaded reel
   };
 
+  if (!allowUpload && clips.length === 0) {
+    return null;
+  }
+
   return (
     <section style={{ marginBottom: "24px" }}>
       {/* theScore Clips Header */}
@@ -202,14 +208,16 @@ export function TheScoreClipsCarousel({
             Tap clip to watch story reel ({clips.length} active)
           </span>
         </div>
-        <button
-          type="button"
-          onClick={() => setIsUploadOpen(true)}
-          className="button button-sm primary"
-          style={{ fontSize: "12px", fontWeight: 700, padding: "6px 14px" }}
-        >
-          📹 + Upload Footage into Reel
-        </button>
+        {allowUpload && (
+          <button
+            type="button"
+            onClick={() => setIsUploadOpen(true)}
+            className="button button-sm primary"
+            style={{ fontSize: "12px", fontWeight: 700, padding: "6px 14px" }}
+          >
+            📹 + Upload Footage into Reel
+          </button>
+        )}
       </div>
 
       {/* Horizontal Clips Carousel or Clean Empty State */}
@@ -234,14 +242,16 @@ export function TheScoreClipsCarousel({
           <p style={{ margin: 0, fontSize: "12.5px", color: "var(--muted)", maxWidth: "420px" }}>
             Upload raw scene footage or match highlight clips into the reel to showcase player plays to fans and scouts.
           </p>
-          <button
-            type="button"
-            onClick={() => setIsUploadOpen(true)}
-            className="button button-sm primary"
-            style={{ marginTop: "6px", fontSize: "12px", fontWeight: 700 }}
-          >
-            📹 + Upload Footage into Reel
-          </button>
+          {allowUpload && (
+            <button
+              type="button"
+              onClick={() => setIsUploadOpen(true)}
+              className="button button-sm primary"
+              style={{ marginTop: "6px", fontSize: "12px", fontWeight: 700 }}
+            >
+              📹 + Upload Footage into Reel
+            </button>
+          )}
         </div>
       ) : (
         <div

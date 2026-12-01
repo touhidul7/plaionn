@@ -72,22 +72,6 @@ export default async function LeadersPage({
 
   return (
     <main id="main" className="public-portal-container">
-      <div className="page-heading">
-        <div>
-          <p className="eyebrow">INDIVIDUAL STATISTICS</p>
-          <h1>Player &amp; Goalie Leaders</h1>
-          <p>{data.league.name} · Official Season Statistics &amp; Awards</p>
-        </div>
-        <div style={{ display: "flex", gap: "0.5rem" }}>
-          <Link className="button" href="/standings">
-            ← Team Standings
-          </Link>
-          <Link className="button" href="/schedule">
-            Schedules &amp; Scores
-          </Link>
-        </div>
-      </div>
-
       <section className="panel">
         <form action="/leaders" method="get" className="filter-bar">
           <label>

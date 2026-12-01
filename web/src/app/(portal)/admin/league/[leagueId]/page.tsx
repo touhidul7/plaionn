@@ -122,30 +122,76 @@ export default async function LeagueBackendPage({
     createdAt: new Date(r.created_at).toLocaleDateString(),
   }));
 
-  const rosterPlayers = rawRoster.map((r: any) => ({
-    id: r.id,
-    playerId: r.player_id,
-    playerName: playerNameMap.get(r.player_id) || "Roster Player",
-    teamEntryId: r.team_entry_id,
-    teamName: teamNameMap.get(r.team_entry_id) || "Assigned Team",
-    jerseyNumber: r.jersey_number,
-    position: r.position || "F",
-    status: r.status || "active",
-  }));
+  const [billingConfigsRes, playerMetaRes, themeRes] = await Promise.all([
+    supabase
+      .from("league_announcements")
+      .select("team_entry_id, message")
+      .eq("league_id", leagueId)
+      .eq("title", "__TEAM_BILLING_CONFIG__"),
+    supabase
+      .from("league_announcements")
+      .select("message")
+      .eq("league_id", leagueId)
+      .eq("title", "__PLAYER_BILLING_META__"),
+    supabase
+      .from("league_announcements")
+      .select("message")
+      .eq("league_id", leagueId)
+      .eq("title", "__LEAGUE_THEME__")
+      .order("created_at", { ascending: false })
+      .limit(1),
+  ]);
 
-  const { data: themeRes } = await supabase
-    .from("league_announcements")
-    .select("message")
-    .eq("league_id", leagueId)
-    .eq("title", "__LEAGUE_THEME__")
-    .order("created_at", { ascending: false })
-    .limit(1);
+  const teamBillingMap = new Map<string, any>();
+  for (const row of billingConfigsRes.data || []) {
+    try {
+      const parsed = JSON.parse(row.message);
+      if (row.team_entry_id) teamBillingMap.set(row.team_entry_id, parsed);
+    } catch {}
+  }
+
+  const playerMetaMap = new Map<string, { email?: string | null; paidCents?: number }>();
+  for (const row of playerMetaRes.data || []) {
+    try {
+      const parsed = JSON.parse(row.message);
+      if (parsed.playerId) playerMetaMap.set(parsed.playerId, parsed);
+    } catch {}
+  }
+
+  const teamsWithBilling = teams.map((t) => {
+    const cfg = teamBillingMap.get(t.entry_id);
+    return {
+      ...t,
+      paymentMethod: (cfg?.paymentMethod as "team_manager" | "players") || "team_manager",
+      teamFeeCents: Number(cfg?.teamFeeCents || 0),
+      playerFeeCents: Number(cfg?.playerFeeCents || 0),
+      managerEmail: cfg?.managerEmail || "",
+      paidCents: Number(cfg?.paidCents || 0),
+      ghlInvoiceId: cfg?.ghlInvoiceId || null,
+    };
+  });
+
+  const rosterPlayers = rawRoster.map((r: any) => {
+    const meta = playerMetaMap.get(r.player_id);
+    return {
+      id: r.id,
+      playerId: r.player_id,
+      playerName: playerNameMap.get(r.player_id) || "Roster Player",
+      email: meta?.email || "",
+      teamEntryId: r.team_entry_id,
+      teamName: teamNameMap.get(r.team_entry_id) || "Assigned Team",
+      jerseyNumber: r.jersey_number,
+      position: r.position || "F",
+      status: r.status || "active",
+      paidCents: Number(meta?.paidCents || 0),
+    };
+  });
 
   let initialThemeColor: string | null = null;
   let initialCustomDomain: string | null = null;
-  if (themeRes && themeRes[0]?.message) {
+  if (themeRes.data && themeRes.data[0]?.message) {
     try {
-      const parsed = JSON.parse(themeRes[0].message);
+      const parsed = JSON.parse(themeRes.data[0].message);
       if (parsed.primaryColor) initialThemeColor = parsed.primaryColor;
       if (parsed.domain) initialCustomDomain = parsed.domain;
     } catch {}
@@ -156,12 +202,12 @@ export default async function LeagueBackendPage({
       id: league.id,
       name: league.name,
       season: league.season,
-      teams: teams.length,
+      teams: teamsWithBilling.length,
     },
     allLeagues: leagues.map((l) => ({ id: l.id, name: l.name })),
     seasons,
     divisions,
-    teams,
+    teams: teamsWithBilling,
     rosterPlayers,
     games,
     gameEvents: rawEvents,

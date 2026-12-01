@@ -10,7 +10,7 @@ export interface PlatformUser {
     | "Super Admin"
     | "Regular Admin"
     | "League Admin"
-    | "Team Admin / Manager"
+    | "Team Manager"
     | "Referee"
     | "Timekeeper"
     | "Player";
@@ -24,7 +24,7 @@ const ROLE_COLORS: Record<PlatformUser["userType"], string> = {
   "Super Admin": "#ef4444",
   "Regular Admin": "#f59e0b",
   "League Admin": "#10b981",
-  "Team Admin / Manager": "#3b82f6",
+  "Team Manager": "#3b82f6",
   Referee: "#eab308",
   Timekeeper: "#06b6d4",
   Player: "#8b5cf6",
@@ -110,7 +110,7 @@ export function AdminUsersManager() {
       setFormScope("Global Platform");
     } else if (newRole === "League Admin") {
       setFormScope(leaguesList[0] || "");
-    } else if (newRole === "Team Admin / Manager" || newRole === "Player") {
+    } else if (newRole === "Team Manager" || newRole === "Player") {
       setFormScope(AVAILABLE_TEAMS[0]);
     } else if (newRole === "Timekeeper") {
       setFormScope(AVAILABLE_RINKS[0]);
@@ -316,7 +316,7 @@ export function AdminUsersManager() {
             "Super Admin",
             "Regular Admin",
             "League Admin",
-            "Team Admin / Manager",
+            "Team Manager",
             "Referee",
             "Timekeeper",
             "Player",
@@ -591,7 +591,7 @@ export function AdminUsersManager() {
                     <option value="Super Admin">Super Admin</option>
                     <option value="Regular Admin">Regular Admin</option>
                     <option value="League Admin">League Admin</option>
-                    <option value="Team Admin / Manager">Team Admin / Manager</option>
+                    <option value="Team Manager">Team Manager</option>
                     <option value="Referee">Referee</option>
                     <option value="Timekeeper">Timekeeper</option>
                     <option value="Player">Player</option>
@@ -600,7 +600,7 @@ export function AdminUsersManager() {
 
                 <div>
                   <label style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "6px" }}>
-                    Assigned Scope {formRole === "League Admin" ? "(Select League)" : formRole === "Team Admin / Manager" || formRole === "Player" ? "(Select Team)" : ""}
+                    Assigned Scope {formRole === "League Admin" ? "(Select League)" : formRole === "Team Manager" || formRole === "Player" ? "(Select Team)" : ""}
                   </label>
                   {formRole === "Super Admin" || formRole === "Regular Admin" ? (
                     <input
@@ -638,7 +638,7 @@ export function AdminUsersManager() {
                         </option>
                       ))}
                     </select>
-                  ) : formRole === "Team Admin / Manager" || formRole === "Player" ? (
+                  ) : formRole === "Team Manager" || formRole === "Player" ? (
                     <select
                       value={AVAILABLE_TEAMS.includes(formScope) ? formScope : AVAILABLE_TEAMS[0]}
                       onChange={(e) => setFormScope(e.target.value)}
@@ -868,7 +868,7 @@ export function AdminUsersManager() {
                     <option value="Super Admin">Super Admin</option>
                     <option value="Regular Admin">Regular Admin</option>
                     <option value="League Admin">League Admin</option>
-                    <option value="Team Admin / Manager">Team Admin / Manager</option>
+                    <option value="Team Manager">Team Manager</option>
                     <option value="Referee">Referee</option>
                     <option value="Timekeeper">Timekeeper</option>
                     <option value="Player">Player</option>
@@ -877,7 +877,7 @@ export function AdminUsersManager() {
 
                 <div>
                   <label style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "6px" }}>
-                    Assigned Scope {formRole === "League Admin" ? "(Select League)" : formRole === "Team Admin / Manager" || formRole === "Player" ? "(Select Team)" : ""}
+                    Assigned Scope {formRole === "League Admin" ? "(Select League)" : formRole === "Team Manager" || formRole === "Player" ? "(Select Team)" : ""}
                   </label>
                   {formRole === "Super Admin" || formRole === "Regular Admin" ? (
                     <input
@@ -915,7 +915,7 @@ export function AdminUsersManager() {
                         </option>
                       ))}
                     </select>
-                  ) : formRole === "Team Admin / Manager" || formRole === "Player" ? (
+                  ) : formRole === "Team Manager" || formRole === "Player" ? (
                     <select
                       value={AVAILABLE_TEAMS.includes(formScope) ? formScope : AVAILABLE_TEAMS[0]}
                       onChange={(e) => setFormScope(e.target.value)}

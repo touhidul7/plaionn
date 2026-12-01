@@ -4,7 +4,7 @@ import { createServiceClient, findAuthUser, getAdminAccess } from "@/lib/supabas
 
 const userInput = z.object({
   id: z.uuid().optional(), name: z.string().trim().min(1).max(100), email: z.email().toLowerCase(),
-  userType: z.enum(["Super Admin", "Regular Admin", "League Admin", "Team Admin / Manager", "Player", "Referee", "Timekeeper"]),
+  userType: z.enum(["Super Admin", "Regular Admin", "League Admin", "Team Manager", "Team Admin / Manager", "Player", "Referee", "Timekeeper"]),
   scope: z.string().trim().min(1).max(100), waiverStatus: z.string().max(100).optional(),
 });
 
@@ -37,9 +37,10 @@ export async function GET() {
           metaRole === "super_admin";
 
         const assigned = memberships?.filter((m) => m.user_id === user.id) ?? [];
-        const userType = isSuper
+        const rawRole = isSuper
           ? "Super Admin"
           : user.user_metadata?.role || (assigned.length ? "League Admin" : "Player");
+        const userType = rawRole === "Team Admin / Manager" ? "Team Manager" : rawRole;
 
         const scope = isSuper
           ? "Global Platform"
@@ -59,7 +60,7 @@ export async function GET() {
           ? "#f59e0b"
           : userType === "League Admin"
           ? "#10b981"
-          : userType === "Team Admin / Manager"
+          : userType === "Team Manager" || userType === "Team Admin / Manager"
           ? "#3b82f6"
           : userType === "Referee"
           ? "#eab308"

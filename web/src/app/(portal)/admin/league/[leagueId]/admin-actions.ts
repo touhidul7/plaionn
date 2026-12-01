@@ -642,6 +642,10 @@ export async function recordGamePlayEventAction({
   eventKind = "goal",
   teamEntryId,
   playerId,
+  assistOneId,
+  assistTwoId,
+  penaltyMinutes = 2,
+  clockSecondsRemaining = 1200,
   period = 1,
 }: {
   leagueId: string;
@@ -649,6 +653,10 @@ export async function recordGamePlayEventAction({
   eventKind: "goal" | "save" | "penalty";
   teamEntryId: string;
   playerId?: string;
+  assistOneId?: string;
+  assistTwoId?: string;
+  penaltyMinutes?: number;
+  clockSecondsRemaining?: number;
   period?: number;
 }): Promise<AdminActionResult> {
   const access = await getAdminAccess();
@@ -656,7 +664,7 @@ export async function recordGamePlayEventAction({
     return { success: false, message: "Commissioner access is required." };
   }
 
-  const supabase = await createSupabaseServerClient(true);
+  const supabase = createServiceClient();
   const { error } = await supabase.from("game_events").insert({
     game_id: gameId,
     league_id: leagueId,
@@ -664,8 +672,11 @@ export async function recordGamePlayEventAction({
     event_kind: eventKind,
     team_entry_id: teamEntryId,
     period: period || 1,
-    clock_seconds_remaining: 1200,
+    clock_seconds_remaining: clockSecondsRemaining ?? 1200,
     player_id: playerId || null,
+    assist_one_id: eventKind === "goal" ? (assistOneId || null) : null,
+    assist_two_id: eventKind === "goal" ? (assistTwoId || null) : null,
+    penalty_minutes: eventKind === "penalty" ? (penaltyMinutes || 2) : null,
     recorded_by: access.user.id,
   });
 
@@ -678,6 +689,7 @@ export async function recordGamePlayEventAction({
 
   revalidatePath(`/admin/league/${leagueId}`);
   revalidatePath("/schedule");
+  revalidatePath(`/schedule/${gameId}/live`);
   return {
     success: true,
     message: eventKind === "goal" ? "Goal recorded successfully!" : eventKind === "save" ? "Goalie save recorded!" : "Penalty recorded!",
@@ -827,4 +839,186 @@ export async function bulkImportTeamsAndRostersAction({
     success: true,
     message: `Bulk import completed: added/verified ${teamsCreated} teams and ${playersCreated} roster athletes.`,
   };
+}
+
+export async function saveTeamBillingConfigAction({
+  leagueId,
+  entryId,
+  teamName,
+  paymentMethod,
+  teamFeeCents,
+  playerFeeCents,
+  managerEmail,
+  paidCents = 0,
+  createGhlInvoiceNow = false,
+}: {
+  leagueId: string;
+  entryId: string;
+  teamName: string;
+  paymentMethod: "team_manager" | "players";
+  teamFeeCents: number;
+  playerFeeCents: number;
+  managerEmail?: string;
+  paidCents?: number;
+  createGhlInvoiceNow?: boolean;
+}): Promise<AdminActionResult> {
+  const access = await getAdminAccess();
+  if (!access.user || (!access.isPlatformAdmin && !access.canManageLeague(leagueId))) {
+    return { success: false, message: "Commissioner access is required." };
+  }
+
+  const db = createServiceClient();
+  let ghlMessage = "";
+  let ghlInvoiceId: string | undefined;
+
+  if (createGhlInvoiceNow && paymentMethod === "team_manager" && managerEmail && teamFeeCents > 0) {
+    const { createGhlInvoice } = await import("@/lib/ghl");
+    const ghlRes = await createGhlInvoice({
+      email: managerEmail.trim().toLowerCase(),
+      contactName: `${teamName} Manager`,
+      title: `${teamName} — Team Season Fee`,
+      amountCents: teamFeeCents,
+    });
+    if (ghlRes.success && ghlRes.invoiceId) {
+      ghlInvoiceId = ghlRes.invoiceId;
+      ghlMessage = ` · ${ghlRes.message}`;
+    } else {
+      ghlMessage = ` · GHL Note: ${ghlRes.message}`;
+    }
+  }
+
+  const payload = {
+    entryId,
+    paymentMethod,
+    teamFeeCents: Math.max(0, Math.round(teamFeeCents || 0)),
+    playerFeeCents: Math.max(0, Math.round(playerFeeCents || 0)),
+    managerEmail: (managerEmail || "").trim().toLowerCase() || null,
+    paidCents: Math.max(0, Math.round(paidCents || 0)),
+    ghlInvoiceId: ghlInvoiceId || null,
+    updatedAt: new Date().toISOString(),
+  };
+
+  // Upsert in league_announcements with internal past expires_at
+  const { data: existing } = await db
+    .from("league_announcements")
+    .select("id")
+    .eq("league_id", leagueId)
+    .eq("team_entry_id", entryId)
+    .eq("title", "__TEAM_BILLING_CONFIG__")
+    .maybeSingle();
+
+  if (existing) {
+    await db
+      .from("league_announcements")
+      .update({ message: JSON.stringify(payload), updated_at: new Date().toISOString() })
+      .eq("id", existing.id);
+  } else {
+    await db.from("league_announcements").insert({
+      league_id: leagueId,
+      team_entry_id: entryId,
+      author_id: access.user.id,
+      title: "__TEAM_BILLING_CONFIG__",
+      message: JSON.stringify(payload),
+      priority: "standard",
+      is_pinned: false,
+      expires_at: "2000-01-01T00:00:00.000Z",
+    });
+  }
+
+  revalidatePath(`/admin/league/${leagueId}`);
+  return {
+    success: true,
+    message: `Saved billing settings for ${teamName}${ghlMessage}`,
+  };
+}
+
+export async function updateRosterPlayerAction({
+  leagueId,
+  rosterMembershipId,
+  playerId,
+  teamEntryId,
+  name,
+  email,
+  jersey,
+  position,
+  status,
+  paidCents = 0,
+}: {
+  leagueId: string;
+  rosterMembershipId: string;
+  playerId: string;
+  teamEntryId: string;
+  name: string;
+  email?: string;
+  jersey?: number | null;
+  position: string;
+  status: "active" | "inactive";
+  paidCents?: number;
+}): Promise<AdminActionResult> {
+  const access = await getAdminAccess();
+  if (!access.user || (!access.isPlatformAdmin && !access.canManageLeague(leagueId))) {
+    return { success: false, message: "Commissioner access is required." };
+  }
+
+  const cleanName = (name || "").trim();
+  if (cleanName.length < 2) {
+    return { success: false, message: "Player name must be at least 2 characters." };
+  }
+
+  const db = createServiceClient();
+
+  const { error: pErr } = await db
+    .from("players")
+    .update({ display_name: cleanName })
+    .eq("id", playerId);
+  if (pErr) return { success: false, message: pErr.message };
+
+  const { error: rErr } = await db
+    .from("roster_memberships")
+    .update({
+      jersey_number: jersey !== undefined && jersey !== null ? jersey : null,
+      position: position || "F",
+      status,
+    })
+    .eq("id", rosterMembershipId);
+  if (rErr) return { success: false, message: rErr.message };
+
+  // Store email & paidCents in internal metadata record
+  const cleanEmail = (email || "").trim().toLowerCase() || null;
+  const metaPayload = {
+    playerId,
+    teamEntryId,
+    email: cleanEmail,
+    paidCents: Math.max(0, Math.round(paidCents || 0)),
+    updatedAt: new Date().toISOString(),
+  };
+
+  const { data: existingMeta } = await db
+    .from("league_announcements")
+    .select("id")
+    .eq("league_id", leagueId)
+    .eq("title", "__PLAYER_BILLING_META__")
+    .ilike("message", `%${playerId}%`)
+    .maybeSingle();
+
+  if (existingMeta) {
+    await db
+      .from("league_announcements")
+      .update({ message: JSON.stringify(metaPayload), updated_at: new Date().toISOString() })
+      .eq("id", existingMeta.id);
+  } else {
+    await db.from("league_announcements").insert({
+      league_id: leagueId,
+      team_entry_id: teamEntryId,
+      author_id: access.user.id,
+      title: "__PLAYER_BILLING_META__",
+      message: JSON.stringify(metaPayload),
+      priority: "standard",
+      is_pinned: false,
+      expires_at: "2000-01-01T00:00:00.000Z",
+    });
+  }
+
+  revalidatePath(`/admin/league/${leagueId}`);
+  return { success: true, message: `Updated ${cleanName} successfully.` };
 }

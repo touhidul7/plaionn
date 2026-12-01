@@ -336,13 +336,14 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 }
 
 .plaionn-navbar-inner {
-  max-width: 1260px;
+  max-width: 1200px;
   margin: 0 auto;
-  padding: 0 16px;
+  padding: 0 24px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   min-height: 52px;
+  box-sizing: border-box;
 }
 
 .plaionn-nav-menu {

@@ -31,7 +31,7 @@ export default async function AdminManagementPage() {
       color: "#10b981",
     },
     {
-      role: "Team Admin / Manager",
+      role: "Team Manager",
       scope: "Specific Team",
       permissions: "Submit rosters, assign jersey numbers, verify waivers, pay team fee, designate lines.",
       color: "#3b82f6",

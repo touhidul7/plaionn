@@ -11,6 +11,7 @@ import { getUnifiedLeagueGames } from "@/lib/league-standings";
 import { liveScoreboardSchema, type LiveScoreboardData } from "@/lib/live-scoreboard";
 import type { GameShotsSummary } from "@/lib/shots-schema";
 import { getLeagueContext } from "@/lib/supabase/session";
+import { createServiceClient } from "@/lib/supabase/admin";
 import { sanitizeVenueName, sanitizePlayerName } from "@/lib/sanitize";
 
 export const dynamic = "force-dynamic";
@@ -25,22 +26,21 @@ export default async function LiveGamePage({
     gameId = "60000000-0000-4000-8000-000000000006";
   }
   const { supabase, league, user, canManage } = await getLeagueContext();
+  const db = createServiceClient();
 
-  // Load the game record (authenticated or public security-definer fallback)
+  // Load the game record using service client so public visitors always see real back-end scores
   let fixture: any = null;
   let publicGame: any = null;
 
-  const game = await supabase
+  const game = await db
     .from("games")
-    .select("id, status, starts_at, ends_at, home_entry_id, away_entry_id, rink_id")
+    .select("id, league_id, status, starts_at, ends_at, home_entry_id, away_entry_id, rink_id")
     .eq("id", gameId)
-    .eq("league_id", league.id)
     .maybeSingle();
 
   if (game.data) {
     fixture = game.data;
   } else {
-    // Fallback to public security-definer RPC (works for unauthenticated visitors)
     const { data: pubData } = await supabase.rpc("get_public_live_game", {
       target_game: gameId,
     });
@@ -48,6 +48,7 @@ export default async function LiveGamePage({
       publicGame = pubData[0];
       fixture = {
         id: publicGame.game_id,
+        league_id: league.id,
         status: publicGame.status,
         starts_at: publicGame.starts_at,
         ends_at: publicGame.ends_at,
@@ -60,25 +61,32 @@ export default async function LiveGamePage({
 
   if (!fixture) notFound();
 
+  const targetLeagueId = fixture.league_id || league.id;
+
   // Load team & league metadata
   const leagueData = await getLeagueData();
   const homeTeam = leagueData.teams.find((team) => team.entry_id === fixture.home_entry_id);
   const awayTeam = leagueData.teams.find((team) => team.entry_id === fixture.away_entry_id);
-  const homeName = publicGame?.home_team_name ?? homeTeam?.name ?? "Northline HC";
-  const awayName = publicGame?.away_team_name ?? awayTeam?.name ?? "Harbour Wolves";
+  const homeName = publicGame?.home_team_name ?? homeTeam?.name ?? "Home Team";
+  const awayName = publicGame?.away_team_name ?? awayTeam?.name ?? "Away Team";
 
-  // Arena & Player information from database
+  // Arena & Player information from database (service client bypasses anon RLS)
   const [playersRes, rinkRes] = await Promise.all([
-    supabase.from("players").select("id, display_name").eq("league_id", league.id),
+    targetLeagueId && targetLeagueId !== "platform"
+      ? db.from("league_players").select("player_id, players(id, display_name)").eq("league_id", targetLeagueId)
+      : db.from("players").select("id, display_name").limit(200),
     fixture.rink_id
-      ? supabase.from("rinks").select("id, name, venues(name)").eq("id", fixture.rink_id).maybeSingle()
+      ? db.from("rinks").select("id, name, venues(name)").eq("id", fixture.rink_id).maybeSingle()
       : { data: null, error: null },
   ]);
 
-  const allPlayers: { id: string; display_name: string }[] = ((playersRes.data as any[]) || []).map((p) => ({
-    id: p.id,
-    display_name: sanitizePlayerName(p.display_name),
-  }));
+  const allPlayers: { id: string; display_name: string }[] = ((playersRes.data as any[]) || []).map((p) => {
+    const prof = p.players || p;
+    return {
+      id: prof.id || p.player_id,
+      display_name: sanitizePlayerName(prof.display_name || "Player"),
+    };
+  });
   const rinkData = rinkRes.data as any;
   const arenaLocation = publicGame
     ? `${sanitizeVenueName(publicGame.venue_name)} · ${publicGame.rink_name ?? "Rink 1"}`
@@ -88,27 +96,27 @@ export default async function LiveGamePage({
 
   // Load raw game events, voids, game results, and rosters from database
   const [eventsRes, voidsRes, gameResultRes, homeRosterRes, awayRosterRes] = await Promise.all([
-    supabase
+    db
       .from("game_events")
       .select("id, period, clock_seconds_remaining, event_kind, team_entry_id, player_id, assist_one_id, assist_two_id, penalty_minutes, recorded_at")
       .eq("game_id", gameId)
       .order("recorded_at", { ascending: true }),
-    supabase
+    db
       .from("game_event_voids")
       .select("event_id")
       .eq("game_id", gameId),
-    supabase
+    db
       .from("game_results")
       .select("home_score, away_score, status, decision")
       .eq("game_id", gameId)
       .maybeSingle(),
-    supabase
-      .from("team_roster_members")
-      .select("jersey_number, player_position, players(id, display_name)")
+    db
+      .from("roster_memberships")
+      .select("jersey_number, position, players(id, display_name)")
       .eq("team_entry_id", fixture.home_entry_id),
-    supabase
-      .from("team_roster_members")
-      .select("jersey_number, player_position, players(id, display_name)")
+    db
+      .from("roster_memberships")
+      .select("jersey_number, position, players(id, display_name)")
       .eq("team_entry_id", fixture.away_entry_id),
   ]);
 
@@ -313,32 +321,7 @@ export default async function LiveGamePage({
 
   return (
     <main id="main" className="public-portal-container">
-      {/* 1. Header & Navigation Controls */}
-      <div className="page-heading">
-        <div>
-          <p className="eyebrow">{league.name} · OFFICIAL GAME CENTRE</p>
-          <h1>Game Details &amp; Boxscore</h1>
-          <p>{arenaLocation} · {new Date(fixture.starts_at).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" })}</p>
-        </div>
-        <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
-          {Boolean(user) && (
-            <Link className="button primary" href={`/schedule/${gameId}/scorekeeping`} style={{ fontWeight: 800 }}>
-              ⏱ Score Game
-            </Link>
-          )}
-          <Link className="button" href={`/schedule/${gameId}/lineup`}>
-            Lineups
-          </Link>
-          <Link className="button" href={`/schedule/${gameId}/rsvp`}>
-            Attendance RSVP
-          </Link>
-          <Link className="button" href="/schedule">
-            Schedules &amp; Scores
-          </Link>
-        </div>
-      </div>
-
-      {/* 2. theScore-Style Hero Matchup Banner */}
+      {/* 1. theScore-Style Hero Matchup Banner */}
       <section className="panel" style={{ marginBottom: "24px", padding: "28px" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", borderBottom: "1px solid var(--line)", paddingBottom: "12px" }}>
           <div>
