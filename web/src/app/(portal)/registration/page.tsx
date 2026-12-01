@@ -2,6 +2,7 @@ import Link from "next/link";
 import { getOptionalSession, getLeagueContext } from "@/lib/supabase/session";
 import { RegistrationForm, RegistrationDecision } from "@/components/registration-forms";
 import { openSeasonsSchema } from "@/lib/registration-schema";
+import { listUserGhlInvoices, type GhlInvoiceRecord } from "@/lib/ghl-billing";
 
 export const dynamic = "force-dynamic";
 
@@ -162,6 +163,11 @@ export default async function RegistrationPage() {
     })
   );
 
+  let userInvoices: GhlInvoiceRecord[] = [];
+  try {
+    userInvoices = await listUserGhlInvoices(user.email, user.id);
+  } catch {}
+
   return (
     <main id="main" className="public-portal-container">
       <div className="page-heading">
@@ -174,6 +180,60 @@ export default async function RegistrationPage() {
           My leagues
         </Link>
       </div>
+
+      {userInvoices.length > 0 && (
+        <section className="panel" style={{ marginBottom: "20px" }}>
+          <h2 style={{ margin: "0 0 10px", fontSize: "16px" }}>Your Invoices &amp; Payment Status</h2>
+          <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+            {userInvoices.map((inv) => (
+              <div
+                key={inv.id}
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: "10px",
+                  padding: "10px 14px",
+                  background: "#081017",
+                  borderRadius: "8px",
+                  border: "1px solid #1e3347",
+                }}
+              >
+                <div>
+                  <strong>{inv.teamName}</strong>
+                  <div style={{ fontSize: "12px", color: "var(--muted)" }}>
+                    {inv.recipientType === "team_manager" ? "Team Fee" : "Player Fee"} · ${(inv.amountCents / 100).toFixed(2)}
+                  </div>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                  <span
+                    className="badge"
+                    style={{
+                      fontSize: "11px",
+                      background: inv.status === "paid" ? "rgba(16, 185, 129, 0.18)" : "rgba(234, 179, 8, 0.18)",
+                      color: inv.status === "paid" ? "#34d399" : "#facc15",
+                    }}
+                  >
+                    {inv.status === "paid" ? "Paid" : "Payment Due"}
+                  </span>
+                  {inv.status !== "paid" && inv.invoiceUrl && (
+                    <a
+                      href={inv.invoiceUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="button button-sm primary"
+                      style={{ fontSize: "12px", padding: "5px 12px" }}
+                    >
+                      Pay Invoice →
+                    </a>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {!seasons.data.length && <p>No seasons are accepting applications right now.</p>}
 

@@ -360,6 +360,19 @@ export async function claimRosterSpotAction({
       .update({ message: JSON.stringify(updatedPayload), updated_at: new Date().toISOString() })
       .eq("id", spot.id);
 
+    // Auto-create individual GHL invoice if team uses Players Pay Individually
+    try {
+      const { ensurePlayerGhlInvoice } = await import("@/lib/ghl-billing");
+      await ensurePlayerGhlInvoice({
+        leagueId: spot.leagueId,
+        entryId: spot.entryId,
+        playerId,
+        userId: user.id,
+        playerEmail: user.email || spot.email,
+        playerName: user.user_metadata?.display_name || spot.name,
+      });
+    } catch {}
+
     revalidatePath(`/teams/${spot.entryId}`);
     revalidatePath("/registration");
     return {
@@ -543,6 +556,19 @@ export async function approveJoinRequestAction({
         }),
       })
       .eq("id", requestId);
+
+    // Auto-create individual GHL invoice if team uses Players Pay Individually
+    try {
+      const { ensurePlayerGhlInvoice } = await import("@/lib/ghl-billing");
+      await ensurePlayerGhlInvoice({
+        leagueId,
+        entryId,
+        playerId,
+        userId: reqData.userId,
+        playerEmail: reqData.userEmail,
+        playerName: displayName,
+      });
+    } catch {}
 
     revalidatePath(`/teams/${entryId}`);
     return {

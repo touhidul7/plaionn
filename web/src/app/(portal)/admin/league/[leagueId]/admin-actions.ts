@@ -873,8 +873,10 @@ export async function saveTeamBillingConfigAction({
 
   if (createGhlInvoiceNow && paymentMethod === "team_manager" && managerEmail && teamFeeCents > 0) {
     const { createGhlInvoice } = await import("@/lib/ghl");
+    const { GHL_INVOICE_RECORD_TITLE } = await import("@/lib/ghl-billing");
+    const cleanMgrEmail = managerEmail.trim().toLowerCase();
     const ghlRes = await createGhlInvoice({
-      email: managerEmail.trim().toLowerCase(),
+      email: cleanMgrEmail,
       contactName: `${teamName} Manager`,
       title: `${teamName} — Team Season Fee`,
       amountCents: teamFeeCents,
@@ -882,6 +884,32 @@ export async function saveTeamBillingConfigAction({
     if (ghlRes.success && ghlRes.invoiceId) {
       ghlInvoiceId = ghlRes.invoiceId;
       ghlMessage = ` · ${ghlRes.message}`;
+      await db.from("league_announcements").insert({
+        league_id: leagueId,
+        team_entry_id: entryId,
+        author_id: access.user.id,
+        title: GHL_INVOICE_RECORD_TITLE,
+        message: JSON.stringify({
+          invoiceId: ghlRes.invoiceId,
+          invoiceUrl: ghlRes.invoiceUrl || null,
+          leagueId,
+          teamEntryId: entryId,
+          teamName,
+          recipientType: "team_manager",
+          recipientEmail: cleanMgrEmail,
+          recipientName: `${teamName} Manager`,
+          playerId: null,
+          userId: null,
+          amountCents: teamFeeCents,
+          paidCents: 0,
+          status: "unpaid",
+          createdAt: new Date().toISOString(),
+          paidAt: null,
+        }),
+        priority: "standard",
+        is_pinned: false,
+        expires_at: "2000-01-01T00:00:00.000Z",
+      });
     } else {
       ghlMessage = ` · GHL Note: ${ghlRes.message}`;
     }
@@ -923,6 +951,36 @@ export async function saveTeamBillingConfigAction({
       is_pinned: false,
       expires_at: "2000-01-01T00:00:00.000Z",
     });
+  }
+
+  // If Players Pay Individually, auto-generate GHL invoices for roster players with emails
+  if (paymentMethod === "players") {
+    try {
+      const { ensurePlayerGhlInvoice, PLAYER_BILLING_META_TITLE } = await import("@/lib/ghl-billing");
+      const [rosterRes, metaRes] = await Promise.all([
+        db.from("roster_memberships").select("player_id, players(display_name)").eq("team_entry_id", entryId),
+        db.from("league_announcements").select("message").eq("league_id", leagueId).eq("title", PLAYER_BILLING_META_TITLE),
+      ]);
+      const emailMap = new Map<string, string>();
+      for (const m of metaRes.data || []) {
+        try {
+          const p = JSON.parse(m.message);
+          if (p.playerId && p.email) emailMap.set(p.playerId, p.email);
+        } catch {}
+      }
+      for (const r of rosterRes.data || []) {
+        const pEmail = emailMap.get((r as any).player_id);
+        if (pEmail) {
+          await ensurePlayerGhlInvoice({
+            leagueId,
+            entryId,
+            playerId: (r as any).player_id,
+            playerEmail: pEmail,
+            playerName: ((r as any).players?.display_name) || "Player",
+          });
+        }
+      }
+    } catch {}
   }
 
   revalidatePath(`/admin/league/${leagueId}`);

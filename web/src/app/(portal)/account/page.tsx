@@ -5,6 +5,7 @@ import { selectLeague, signOut } from "@/app/login/actions";
 import { CreateLeagueForm } from "@/components/create-league-form";
 import { ChangePasswordForm } from "@/components/change-password-form";
 import { sanitizeLeagueName } from "@/lib/sanitize";
+import { listUserGhlInvoices, type GhlInvoiceRecord } from "@/lib/ghl-billing";
 
 export const dynamic = "force-dynamic";
 
@@ -72,6 +73,10 @@ export default async function AccountPage() {
 
   const hasLeagues = Boolean(leaguesList.length);
   const isCommissioner = memberships?.some((m) => m.role === "commissioner");
+  let userInvoices: GhlInvoiceRecord[] = [];
+  try {
+    userInvoices = await listUserGhlInvoices(user.email, user.id);
+  } catch {}
 
   return (
     <main id="main" className="public-portal-container">
@@ -107,6 +112,60 @@ export default async function AccountPage() {
             </Link>
           )}
         </div>
+
+        {userInvoices.length > 0 && (
+          <div style={{ marginTop: "12px", marginBottom: "20px", padding: "16px", background: "#081017", border: "1px solid #1e3347", borderRadius: "10px" }}>
+            <h3 style={{ margin: "0 0 10px", fontSize: "15px" }}>Your Invoices &amp; Payments (GoHighLevel)</h3>
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+              {userInvoices.map((inv) => (
+                <div
+                  key={inv.id}
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    gap: "10px",
+                    padding: "10px 12px",
+                    background: "#0c1822",
+                    borderRadius: "8px",
+                    border: "1px solid #162634",
+                  }}
+                >
+                  <div>
+                    <strong style={{ fontSize: "13.5px" }}>{inv.teamName}</strong>
+                    <div style={{ fontSize: "12px", color: "var(--muted)" }}>
+                      {inv.recipientType === "team_manager" ? "Team Fee Invoice" : "Individual Player Fee"} · ${(inv.amountCents / 100).toFixed(2)}
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                    <span
+                      className="badge"
+                      style={{
+                        fontSize: "11px",
+                        background: inv.status === "paid" ? "rgba(16, 185, 129, 0.18)" : "rgba(234, 179, 8, 0.18)",
+                        color: inv.status === "paid" ? "#34d399" : "#facc15",
+                      }}
+                    >
+                      {inv.status === "paid" ? "Paid" : "Payment Due"}
+                    </span>
+                    {inv.status !== "paid" && inv.invoiceUrl && (
+                      <a
+                        href={inv.invoiceUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="button button-sm primary"
+                        style={{ fontSize: "12px", padding: "5px 12px" }}
+                      >
+                        Pay Invoice →
+                      </a>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {!hasLeagues ? (
           <div className="empty">
