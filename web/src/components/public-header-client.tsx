@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useState, useRef } from "react";
 
 export interface TickerGameItem {
@@ -31,7 +31,6 @@ export function PublicHeaderClient({
   canManage,
 }: PublicHeaderClientProps) {
   const pathname = usePathname();
-  const searchParams = useSearchParams();
   const scrollRef = useRef<HTMLDivElement>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -51,7 +50,6 @@ export function PublicHeaderClient({
 
   const navLinks = [
     { href: "/schedule", label: "SCHEDULE" },
-    { href: "/schedule?view=scores", label: "SCORES" },
     { href: "/standings", label: "STANDINGS" },
     { href: "/leaders", label: "STATS" },
     { href: "/teams", label: "TEAM PAGES" },
@@ -59,8 +57,7 @@ export function PublicHeaderClient({
     { href: "/registration", label: "REGISTRATION" },
   ];
 
-  const isScoresView = pathname === "/schedule" && searchParams.get("view") === "scores";
-  const isScheduleView = pathname === "/schedule" && searchParams.get("view") !== "scores";
+  const isScheduleView = pathname === "/schedule";
 
   if (leagueName === "PLAIONN Sports Platform" || pathname === "/plaionn" || leagueId === "platform") {
     return (
@@ -134,59 +131,6 @@ export function PublicHeaderClient({
             </div>
           </div>
         </header>
-
-        {/* 2. HORIZONTAL NAVIGATION BAR (Sticky to Top of Viewport) */}
-        <nav className="plaionn-navbar" aria-label="Main Platform Navigation">
-          <div className="plaionn-navbar-inner">
-            <button
-              type="button"
-              className="plaionn-mobile-menu-btn"
-              onClick={() => setMobileOpen(!mobileOpen)}
-              aria-label="Toggle Navigation Menu"
-            >
-              {mobileOpen ? "✕" : "☰"}
-            </button>
-
-            <ul className={`plaionn-nav-menu ${mobileOpen ? "open" : ""}`}>
-              {navLinks.map((link) => {
-                const isScores = link.href.includes("view=scores");
-                const isSchedule = link.href === "/schedule";
-                let isActive = false;
-                if (isScores) {
-                  isActive = isScoresView;
-                } else if (isSchedule) {
-                  isActive = isScheduleView;
-                } else {
-                  isActive = pathname.startsWith(link.href.split("?")[0]);
-                }
-
-                return (
-                  <li key={link.href} className="plaionn-nav-item">
-                    <Link
-                      href={link.href}
-                      className={isActive ? "active" : ""}
-                      onClick={() => setMobileOpen(false)}
-                    >
-                      {link.label}
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-
-            <div className="plaionn-nav-right">
-              {user && (
-                <Link
-                  href="/admin"
-                  className="button button-sm primary"
-                  style={{ fontSize: "12px", padding: "6px 14px", fontWeight: 800 }}
-                >
-                  Admin Console ↗
-                </Link>
-              )}
-            </div>
-          </div>
-        </nav>
       </>
     );
   }
@@ -351,16 +295,10 @@ export function PublicHeaderClient({
 
           <ul className={`plaionn-nav-menu ${mobileOpen ? "open" : ""}`}>
             {navLinks.map((link) => {
-              const isScores = link.href.includes("view=scores");
               const isSchedule = link.href === "/schedule";
-              let isActive = false;
-              if (isScores) {
-                isActive = isScoresView;
-              } else if (isSchedule) {
-                isActive = isScheduleView;
-              } else {
-                isActive = pathname.startsWith(link.href.split("?")[0]);
-              }
+              const isActive = isSchedule
+                ? isScheduleView
+                : pathname.startsWith(link.href.split("?")[0]);
 
               return (
                 <li key={link.href} className="plaionn-nav-item">
