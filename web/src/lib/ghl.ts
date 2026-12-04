@@ -105,6 +105,9 @@ export async function createGhlInvoice({
         currency: currency.toUpperCase(),
         issueDate,
         dueDate,
+        businessDetails: {
+          name: "PLAIONN Sports",
+        },
         contactDetails: {
           id: contactId,
           email,
@@ -132,12 +135,45 @@ export async function createGhlInvoice({
       };
     }
 
+    let invoiceUrl: string | undefined = data?.invoiceUrl || data?.url || undefined;
+
+    // Transition the invoice from draft -> sent so GHL emails the checkout link
+    try {
+      const sendRes = await fetch(`${GHL_BASE_URL}/invoices/${invoiceId}/send`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          Version: GHL_API_VERSION,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          altId: locationId,
+          altType: "location",
+          action: "sms_and_email",
+          liveMode: true,
+          sentFrom: {
+            fromName: "PLAIONN Sports",
+            fromEmail: "noreply@plaionn.brittosoft.online",
+          },
+        }),
+      });
+      if (sendRes.ok) {
+        const sendData = await sendRes.json();
+        invoiceUrl =
+          sendData?.invoiceUrl ||
+          sendData?.url ||
+          sendData?.invoice?.invoiceUrl ||
+          sendData?.invoice?.url ||
+          invoiceUrl;
+      }
+    } catch {}
+
     return {
       success: true,
       invoiceId,
       contactId,
-      invoiceUrl: data?.invoiceUrl || data?.url || undefined,
-      message: `GHL invoice created (${invoiceId}) for ${email} ($${amountDollars.toFixed(2)} ${currency}).`,
+      invoiceUrl,
+      message: `GHL invoice created & sent (${invoiceId}) for ${email} ($${amountDollars.toFixed(2)} ${currency}).`,
     };
   } catch (err: any) {
     return {

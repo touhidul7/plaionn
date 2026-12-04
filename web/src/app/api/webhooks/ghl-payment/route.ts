@@ -11,14 +11,21 @@ export async function POST(req: NextRequest) {
       body._id ||
       body.invoice?._id ||
       body.invoice?.id ||
+      body.customData?.invoiceId ||
       null;
     const contactEmail =
       body.email ||
       body.contactEmail ||
       body.contact?.email ||
       body.contactDetails?.email ||
+      body.customData?.email ||
       null;
-    const rawAmount = body.amountPaid ?? body.amount_paid ?? body.amount ?? null;
+    const rawAmount =
+      body.amountPaid ??
+      body.amount_paid ??
+      body.amount ??
+      body.customData?.amountPaid ??
+      null;
     const amountPaidCents =
       rawAmount !== null && rawAmount !== undefined
         ? Number(rawAmount) > 1000
