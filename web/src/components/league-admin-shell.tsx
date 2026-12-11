@@ -1413,7 +1413,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                                 playerFeeDollars: t.playerFeeCents ? (t.playerFeeCents / 100).toFixed(2) : "",
                                 managerEmail: t.managerEmail || "",
                                 paidDollars: paidCents > 0 ? (paidCents / 100).toFixed(2) : "0",
-                                createGhlInvoiceNow: false,
+                                createGhlInvoiceNow: !(t as any).ghlInvoiceId,
                               });
                             }}
                             style={{

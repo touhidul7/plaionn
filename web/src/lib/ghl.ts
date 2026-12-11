@@ -149,21 +149,29 @@ export async function createGhlInvoice({
         body: JSON.stringify({
           altId: locationId,
           altType: "location",
-          action: "sms_and_email",
+          action: "email",
           liveMode: true,
           sentFrom: {
             fromName: "PLAIONN Sports",
             fromEmail: "noreply@plaionn.brittosoft.online",
           },
+          sentTo: {
+            email: [email],
+          },
         }),
       });
       if (sendRes.ok) {
         const sendData = await sendRes.json();
+        const bodyUrlMatch =
+          typeof sendData?.emailData?.message?.body === "string"
+            ? sendData.emailData.message.body.match(/https:\/\/[^\s\]]+/)
+            : null;
         invoiceUrl =
           sendData?.invoiceUrl ||
           sendData?.url ||
           sendData?.invoice?.invoiceUrl ||
           sendData?.invoice?.url ||
+          (bodyUrlMatch ? bodyUrlMatch[0] : undefined) ||
           invoiceUrl;
       }
     } catch {}
