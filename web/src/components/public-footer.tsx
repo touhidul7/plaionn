@@ -25,34 +25,35 @@ export function PublicFooter({ leagueName }: { leagueName: string }) {
                 color: "var(--text)",
               }}
             >
-              {leagueName}
+              &copy; {new Date().getFullYear()} {leagueName}
             </span>
-            <span style={{ fontSize: "12px", color: "var(--muted)" }}>
-              Official Sports League Management · Powered by{" "}
-              <strong style={{ color: "var(--lime)" }}>PLAIONN</strong>
-            </span>
+            <Link href="/plaionn" style={{ fontSize: "11.5px", color: "var(--muted)", textDecoration: "none" }}>
+              Powered by <strong style={{ color: "var(--lime)" }}>PLAIONN</strong>
+            </Link>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: "16px", flexWrap: "wrap" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "14px", flexWrap: "wrap", fontSize: "12px" }}>
+            <Link href="/announcements#privacy" style={{ color: "var(--muted)", textDecoration: "none" }}>
+              Privacy Policy
+            </Link>
+            <Link href="/announcements#terms" style={{ color: "var(--muted)", textDecoration: "none" }}>
+              Terms of Use
+            </Link>
+            <Link href="/announcements#contact" style={{ color: "var(--muted)", textDecoration: "none" }}>
+              Contact
+            </Link>
             <Link
               href="/login"
               style={{
-                fontSize: "12px",
+                fontSize: "11.5px",
                 color: "var(--muted)",
                 textDecoration: "none",
-                background: "rgba(255,255,255,0.06)",
-                padding: "6px 12px",
-                borderRadius: "6px",
-                border: "1px solid var(--line)",
-                transition: "all 0.2s ease",
+                opacity: 0.75,
               }}
               title="League Commissioner, Referee & Timekeeper Login"
             >
-              🔒 Admin Login
+              Admin Login
             </Link>
-            <div style={{ fontSize: "12px", color: "var(--muted)" }}>
-              &copy; {new Date().getFullYear()} {leagueName}. All rights reserved.
-            </div>
           </div>
         </div>
       </div>

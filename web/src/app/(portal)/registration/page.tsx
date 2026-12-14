@@ -16,54 +16,43 @@ export default async function RegistrationPage() {
         <div style={{ maxWidth: "860px", margin: "0 auto" }}>
           <div className="page-heading" style={{ marginBottom: "24px" }}>
           <div>
-            <span className="badge" style={{ marginBottom: "8px" }}>
-              PLAYER REGISTRATION &amp; WAIVERS
-            </span>
-            <h1 style={{ fontSize: "28px", margin: "4px 0 6px" }}>Player Registration</h1>
+            <h1 style={{ fontSize: "28px", margin: "4px 0 6px" }}>Registration</h1>
             <p style={{ margin: 0, color: "var(--muted)" }}>
-              {league.name} · Official player sign-up, digital waivers, and payment processing.
+              {league.name}
             </p>
           </div>
         </div>
 
         <section className="panel" style={{ padding: "32px", display: "flex", flexDirection: "column", gap: "20px" }}>
-          <div>
-            <h2 style={{ fontSize: "20px", margin: "0 0 8px" }}>Welcome to Official Registration</h2>
-            <p style={{ color: "var(--muted)", margin: 0, lineHeight: 1.6 }}>
-              To register as a player for an active team, sign required digital liability waivers, and complete your league payment, please sign in to your player account.
-            </p>
-          </div>
-
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-              gap: "16px",
-              padding: "16px 0",
+              gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+              gap: "14px",
+              padding: "8px 0",
             }}
           >
             <div style={{ padding: "16px", background: "#0c1822", borderRadius: "10px", border: "1px solid var(--line)" }}>
-              <div style={{ fontSize: "22px", marginBottom: "6px" }}>1️⃣</div>
-              <strong style={{ display: "block", fontSize: "14px", color: "var(--text)" }}>Select Team</strong>
-              <small style={{ color: "var(--muted)" }}>Choose your registered club and roster spot.</small>
+              <strong style={{ display: "block", fontSize: "14px", color: "var(--text)", marginBottom: "4px" }}>Register a Team</strong>
+              <small style={{ color: "var(--muted)" }}>Captain entering a new team.</small>
             </div>
-
             <div style={{ padding: "16px", background: "#0c1822", borderRadius: "10px", border: "1px solid var(--line)" }}>
-              <div style={{ fontSize: "22px", marginBottom: "6px" }}>2️⃣</div>
-              <strong style={{ display: "block", fontSize: "14px", color: "var(--text)" }}>Digital Waiver</strong>
-              <small style={{ color: "var(--muted)" }}>Instant digital liability consent and player agreement.</small>
+              <strong style={{ display: "block", fontSize: "14px", color: "var(--text)", marginBottom: "4px" }}>Join an Existing Team</strong>
+              <small style={{ color: "var(--muted)" }}>Player registering with a captain&apos;s invitation.</small>
             </div>
-
             <div style={{ padding: "16px", background: "#0c1822", borderRadius: "10px", border: "1px solid var(--line)" }}>
-              <div style={{ fontSize: "22px", marginBottom: "6px" }}>3️⃣</div>
-              <strong style={{ display: "block", fontSize: "14px", color: "var(--text)" }}>Flexible Payment</strong>
-              <small style={{ color: "var(--muted)" }}>Individual online pay, team manager pay, or offline.</small>
+              <strong style={{ display: "block", fontSize: "14px", color: "var(--text)", marginBottom: "4px" }}>Register as a Free Agent</strong>
+              <small style={{ color: "var(--muted)" }}>Individual looking for a team.</small>
+            </div>
+            <div style={{ padding: "16px", background: "#0c1822", borderRadius: "10px", border: "1px solid var(--line)" }}>
+              <strong style={{ display: "block", fontSize: "14px", color: "var(--text)", marginBottom: "4px" }}>Join the Waitlist</strong>
+              <small style={{ color: "var(--muted)" }}>Registration is full or not yet open.</small>
             </div>
           </div>
 
-          <div style={{ display: "flex", gap: "12px", paddingTop: "8px" }}>
+          <div style={{ display: "flex", gap: "12px", paddingTop: "8px", flexWrap: "wrap" }}>
             <Link href="/login?next=/registration" className="button primary" style={{ padding: "12px 28px" }}>
-              Sign In to Register Player ↗
+              Register Now ↗
             </Link>
             <Link href="/teams" className="button button-outline" style={{ padding: "12px 24px" }}>
               Browse Teams

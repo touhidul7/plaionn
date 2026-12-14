@@ -49,12 +49,14 @@ export function PublicHeaderClient({
   };
 
   const navLinks = [
-    { href: "/schedule", label: "SCHEDULE" },
-    { href: "/standings", label: "STANDINGS" },
-    { href: "/leaders", label: "STATS" },
-    { href: "/teams", label: "TEAM PAGES" },
-    { href: "/announcements", label: "LEAGUE INFO" },
-    { href: "/registration", label: "REGISTRATION" },
+    { href: "/", label: "Home" },
+    { href: "/schedule", label: "Schedule & Results" },
+    { href: "/standings", label: "Standings" },
+    { href: "/leaders", label: "Player Stats" },
+    { href: "/teams", label: "Teams" },
+    { href: "/playoffs", label: "Playoffs" },
+    { href: "/announcements", label: "League Info" },
+    { href: "/registration", label: "Register", isCta: true },
   ];
 
   const isScheduleView = pathname === "/schedule";
@@ -182,7 +184,6 @@ export function PublicHeaderClient({
             </div>
             <div className="plaionn-brand-text">
               <span className="plaionn-brand-name">{leagueName}</span>
-              <span className="plaionn-brand-sub">Official Hockey League</span>
             </div>
           </Link>
 
@@ -221,13 +222,15 @@ export function PublicHeaderClient({
                 games.map((g) => {
                   const isFinal = g.status === "completed" || g.status === "final";
                   const isLive = g.status === "in_progress" || g.status === "live";
+                  const awayWon = isFinal && typeof g.awayScore === "number" && typeof g.homeScore === "number" && g.awayScore > g.homeScore;
+                  const homeWon = isFinal && typeof g.awayScore === "number" && typeof g.homeScore === "number" && g.homeScore > g.awayScore;
 
                   return (
                     <Link
                       key={g.id}
                       href={`/schedule/${g.id}/live`}
                       className="plaionn-game-card"
-                      title={`${g.awayTeam} vs ${g.homeTeam}`}
+                      title={`${g.awayTeam} @ ${g.homeTeam}`}
                     >
                       <div className="plaionn-game-meta">
                         <span className="plaionn-game-date">{g.startsAt}</span>
@@ -236,30 +239,28 @@ export function PublicHeaderClient({
                             isLive ? "live" : isFinal ? "final" : ""
                           }`}
                         >
-                          {isLive ? "LIVE" : isFinal ? "FINAL" : "SCHEDULED"}
+                          {isLive ? "LIVE" : isFinal ? "FINAL" : g.startsAt}
                         </span>
                       </div>
 
                       <div className="plaionn-game-teams">
                         <div className="plaionn-game-team-row">
-                          <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "150px" }}>
+                          <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "150px", fontWeight: awayWon ? 800 : 500 }}>
                             {g.awayTeam}
                           </span>
-                          <span className="score">
-                            {typeof g.awayScore === "number" ? g.awayScore : "—"}
+                          <span className="score" style={{ fontWeight: awayWon ? 900 : 600 }}>
+                            {(isLive || isFinal) && typeof g.awayScore === "number" ? g.awayScore : "—"}
                           </span>
                         </div>
                         <div className="plaionn-game-team-row">
-                          <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "150px" }}>
+                          <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "150px", fontWeight: homeWon ? 800 : 500 }}>
                             {g.homeTeam}
                           </span>
-                          <span className="score">
-                            {typeof g.homeScore === "number" ? g.homeScore : "—"}
+                          <span className="score" style={{ fontWeight: homeWon ? 900 : 600 }}>
+                            {(isLive || isFinal) && typeof g.homeScore === "number" ? g.homeScore : "—"}
                           </span>
                         </div>
                       </div>
-
-                      <div className="plaionn-game-arena">{g.arena}</div>
                     </Link>
                   );
                 })
@@ -295,16 +296,20 @@ export function PublicHeaderClient({
 
           <ul className={`plaionn-nav-menu ${mobileOpen ? "open" : ""}`}>
             {navLinks.map((link) => {
+              const isHome = link.href === "/";
               const isSchedule = link.href === "/schedule";
-              const isActive = isSchedule
-                ? isScheduleView
-                : pathname.startsWith(link.href.split("?")[0]);
+              const isActive = isHome
+                ? pathname === "/"
+                : isSchedule
+                  ? isScheduleView
+                  : pathname.startsWith(link.href.split("?")[0]);
 
               return (
                 <li key={link.href} className="plaionn-nav-item">
                   <Link
                     href={link.href}
-                    className={isActive ? "active" : ""}
+                    className={`${isActive ? "active" : ""} ${link.isCta ? "button button-sm primary" : ""}`.trim()}
+                    style={link.isCta ? { color: "#081017", fontWeight: 800, borderRadius: "8px", padding: "6px 14px" } : undefined}
                     onClick={() => setMobileOpen(false)}
                   >
                     {link.label}
@@ -314,24 +319,53 @@ export function PublicHeaderClient({
             })}
           </ul>
 
-          {/* Right side actions - Public View Only (Admin login moved to bottom of page per client requirements) */}
+          {/* Right side actions */}
           <div className="plaionn-nav-right">
-            {user && (
+            {user ? (
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                 <Link
                   href="/account"
                   className="button button-sm button-outline"
-                  style={{
-                    fontSize: "12px",
-                    padding: "6px 14px",
-                  }}
+                  style={{ fontSize: "12px", padding: "6px 14px" }}
                 >
                   My Account
                 </Link>
               </div>
+            ) : (
+              <Link
+                href="/login"
+                className="button button-sm button-outline"
+                style={{ fontSize: "12px", padding: "6px 14px" }}
+              >
+                Player Login
+              </Link>
             )}
           </div>
         </div>
+      </nav>
+
+      {/* Mobile Fixed Bottom Navigation Bar */}
+      <nav className="mobile-bottom-nav" aria-label="Mobile Navigation">
+        <Link href="/" className={pathname === "/" ? "active" : ""}>
+          <span>🏠</span>
+          <span>Home</span>
+        </Link>
+        <Link href="/schedule" className={pathname.startsWith("/schedule") ? "active" : ""}>
+          <span>📅</span>
+          <span>Schedule</span>
+        </Link>
+        <Link href="/standings" className={pathname.startsWith("/standings") ? "active" : ""}>
+          <span>🏆</span>
+          <span>Standings</span>
+        </Link>
+        <Link href="/leaders" className={pathname.startsWith("/leaders") ? "active" : ""}>
+          <span>📊</span>
+          <span>Stats</span>
+        </Link>
+        <Link href="/announcements" className={pathname.startsWith("/announcements") ? "active" : ""}>
+          <span>☰</span>
+          <span>More</span>
+        </Link>
       </nav>
     </>
   );

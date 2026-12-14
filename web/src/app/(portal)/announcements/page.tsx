@@ -46,16 +46,14 @@ export default async function AnnouncementsPage() {
     <main id="main" className="public-portal-container">
       <div className="page-heading">
         <div>
-          <p className="eyebrow">BROADCASTS &amp; ALERTS</p>
-          <h1>League Announcements</h1>
-          <p>{data.league.name} · Urgent Notices, Rink Updates &amp; Team Bulletins</p>
+          <h1>News &amp; Announcements</h1>
         </div>
         <div style={{ display: "flex", gap: "0.5rem" }}>
           <Link className="button" href="/schedule">
             Schedule
           </Link>
-          <Link className="button" href="/league">
-            League HQ
+          <Link className="button" href="/">
+            Home
           </Link>
         </div>
       </div>
@@ -65,6 +63,27 @@ export default async function AnnouncementsPage() {
         teams={teamsList}
         canManage={canManage}
       />
+
+      <section className="panel" style={{ marginTop: "24px", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "16px" }}>
+        <div id="privacy">
+          <h3 style={{ margin: "0 0 6px", fontSize: "15px" }}>Privacy Policy</h3>
+          <p style={{ margin: 0, fontSize: "12.5px", color: "var(--muted)" }}>
+            Player registration details, waivers, and billing records are restricted to authorized league staff.
+          </p>
+        </div>
+        <div id="terms">
+          <h3 style={{ margin: "0 0 6px", fontSize: "15px" }}>Terms of Use</h3>
+          <p style={{ margin: 0, fontSize: "12.5px", color: "var(--muted)" }}>
+            Participation is governed by {data.league.name} rules, code of conduct, and current-season waiver consent.
+          </p>
+        </div>
+        <div id="contact">
+          <h3 style={{ margin: "0 0 6px", fontSize: "15px" }}>Contact Us</h3>
+          <p style={{ margin: 0, fontSize: "12.5px", color: "var(--muted)" }}>
+            Reach league commissioners and officials through your team manager or account portal.
+          </p>
+        </div>
+      </section>
     </main>
   );
 }

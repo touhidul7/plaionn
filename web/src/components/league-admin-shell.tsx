@@ -290,7 +290,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
     { key: "overview", label: "Overview", icon: "📊" },
     { key: "seasons", label: "Seasons & Divisions", icon: "🏆", badge: seasons.length },
     { key: "teams", label: "Teams", icon: "🏒", badge: teams.length },
-    { key: "rosters", label: "Rosters", icon: "👥", badge: rosterPlayers.length || rosterCount },
+    { key: "rosters", label: "Players", icon: "👥", badge: rosterPlayers.length || rosterCount },
     { key: "schedule", label: "Schedule", icon: "📅", badge: games.length },
     { key: "gamecentre", label: "Game Centre", icon: "⏱️" },
   ];
@@ -819,7 +819,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                 flexShrink: 0,
               }}
             >
-              COMMISSIONER HUB
+              LEAGUE DASHBOARD
             </span>
           </div>
         </div>
@@ -932,37 +932,80 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
         {/* Tab 1: Overview */}
         {activeTab === "overview" && (
           <div style={{ display: "flex", flexDirection: "column", gap: "22px" }}>
-            {/* Quick Stats Grid */}
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "14px" }}>
-              <div style={{ background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", padding: "16px" }}>
-                <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>Registered Teams</span>
-                <div style={{ fontSize: "26px", fontWeight: 900, color: primaryColor, marginTop: "4px" }}>
-                  {teams.length}
+            {/* Quick Stats Grid: Teams, Players, Games this week, Collected, Outstanding */}
+            {(() => {
+              const nowMs = Date.now();
+              const weekEndMs = nowMs + 7 * 86400000;
+              const gamesThisWeek = games.filter((g) => {
+                const t = new Date(g.starts_at).getTime();
+                return t >= nowMs - 86400000 && t <= weekEndMs;
+              }).length;
+              const totalFeeCents = teams.reduce((sum, t) => sum + (t.teamFeeCents || 0), 0);
+              const totalCollectedCents =
+                teams.reduce((sum, t) => sum + (t.paidCents || 0), 0) +
+                rosterPlayers.reduce((sum, p) => sum + (p.paidCents || 0), 0);
+              const totalOutstandingCents = Math.max(0, totalFeeCents - totalCollectedCents);
+
+              return (
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: "12px" }}>
+                  <button
+                    type="button"
+                    onClick={() => setTab("teams")}
+                    style={{ textAlign: "left", cursor: "pointer", background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", padding: "16px" }}
+                  >
+                    <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>Teams</span>
+                    <div style={{ fontSize: "24px", fontWeight: 900, color: primaryColor, marginTop: "4px" }}>
+                      {teams.length}
+                    </div>
+                    <span style={{ fontSize: "11px", color: "var(--muted)" }}>Across {divisions.length} divisions</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTab("rosters")}
+                    style={{ textAlign: "left", cursor: "pointer", background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", padding: "16px" }}
+                  >
+                    <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>Players</span>
+                    <div style={{ fontSize: "24px", fontWeight: 900, color: "#f0f4f8", marginTop: "4px" }}>
+                      {rosterPlayers.length || rosterCount}
+                    </div>
+                    <span style={{ fontSize: "11px", color: "var(--muted)" }}>Active roster entries</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTab("schedule")}
+                    style={{ textAlign: "left", cursor: "pointer", background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", padding: "16px" }}
+                  >
+                    <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>Games this week</span>
+                    <div style={{ fontSize: "24px", fontWeight: 900, color: "#38bdf8", marginTop: "4px" }}>
+                      {gamesThisWeek}
+                    </div>
+                    <span style={{ fontSize: "11px", color: "var(--muted)" }}>{games.length} total scheduled</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTab("teams")}
+                    style={{ textAlign: "left", cursor: "pointer", background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", padding: "16px" }}
+                  >
+                    <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>Collected</span>
+                    <div style={{ fontSize: "24px", fontWeight: 900, color: "#34d399", marginTop: "4px" }}>
+                      ${(totalCollectedCents / 100).toFixed(0)}
+                    </div>
+                    <span style={{ fontSize: "11px", color: "var(--muted)" }}>Payments recorded</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTab("teams")}
+                    style={{ textAlign: "left", cursor: "pointer", background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", padding: "16px" }}
+                  >
+                    <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>Outstanding</span>
+                    <div style={{ fontSize: "24px", fontWeight: 900, color: totalOutstandingCents > 0 ? "#fbbf24" : "var(--muted)", marginTop: "4px" }}>
+                      ${(totalOutstandingCents / 100).toFixed(0)}
+                    </div>
+                    <span style={{ fontSize: "11px", color: "var(--muted)" }}>Open balances</span>
+                  </button>
                 </div>
-                <span style={{ fontSize: "11px", color: "var(--muted)" }}>Across {divisions.length} divisions</span>
-              </div>
-              <div style={{ background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", padding: "16px" }}>
-                <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>Roster Athletes</span>
-                <div style={{ fontSize: "26px", fontWeight: 900, color: "#f0f4f8", marginTop: "4px" }}>
-                  {rosterPlayers.length || rosterCount}
-                </div>
-                <span style={{ fontSize: "11px", color: "var(--muted)" }}>Active team members</span>
-              </div>
-              <div style={{ background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", padding: "16px" }}>
-                <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>Scheduled Matches</span>
-                <div style={{ fontSize: "26px", fontWeight: 900, color: "#38bdf8", marginTop: "4px" }}>
-                  {games.length}
-                </div>
-                <span style={{ fontSize: "11px", color: "var(--muted)" }}>In league schedule</span>
-              </div>
-              <div style={{ background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", padding: "16px" }}>
-                <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>Governance Staff</span>
-                <div style={{ fontSize: "26px", fontWeight: 900, color: "#34d399", marginTop: "4px" }}>
-                  {staff.length}
-                </div>
-                <span style={{ fontSize: "11px", color: "var(--muted)" }}>Referees &amp; timekeepers</span>
-              </div>
-            </div>
+              );
+            })()}
 
             {/* Quick Actions Panel */}
             <div style={{ background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", padding: "20px" }}>
@@ -1777,7 +1820,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                   })}
                   {filteredRoster.length === 0 && (
                     <tr>
-                      <td colSpan={9} style={{ textAlign: "center", padding: "30px", color: "var(--muted)" }}>
+                      <td colSpan={12} style={{ textAlign: "center", padding: "30px", color: "var(--muted)" }}>
                         No players found for current filters. Click "+ Add Player" to register athletes.
                       </td>
                     </tr>
@@ -1801,7 +1844,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                   style={{ fontSize: "12px", padding: "6px 14px", fontWeight: 700 }}
                   disabled={teams.length < 2}
                 >
-                  + Add
+                  + Add Game
                 </button>
                 <ScheduleImporter
                   leagueId={league.id}
@@ -1857,7 +1900,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
             {/* Scheduled Matches Table with Sticky Header */}
             <div style={{ background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", overflowY: "auto", maxHeight: "550px" }}>
               <div style={{ padding: "14px 18px", borderBottom: "1px solid #162634", position: "sticky", top: 0, background: "#0c1822", zIndex: 10 }}>
-                <h4 style={{ margin: 0, fontSize: "13.5px" }}>Scheduled Fixtures ({filteredGames.length})</h4>
+                <h4 style={{ margin: 0, fontSize: "13.5px" }}>Scheduled Games ({filteredGames.length})</h4>
               </div>
               <table className="table" style={{ width: "100%", margin: 0, fontSize: "12px" }}>
                 <thead style={{ position: "sticky", top: "45px", zIndex: 9, background: "#091219" }}>
@@ -2554,7 +2597,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                 />
               </label>
               <label style={{ display: "block", marginBottom: "14px" }}>
-                <span style={{ display: "block", fontSize: "12px", marginBottom: "6px" }}>Parent Season</span>
+                <span style={{ display: "block", fontSize: "12px", marginBottom: "6px" }}>Season</span>
                 <select
                   value={newDivisionSeasonId}
                   onChange={(e) => setNewDivisionSeasonId(e.target.value)}

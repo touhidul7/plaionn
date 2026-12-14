@@ -528,7 +528,7 @@ export function AdminLeaguesManager({
                 </div>
                 <div>
                   <label style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "6px" }}>
-                    Inaugural Season
+                    First Season
                   </label>
                   <input
                     type="text"

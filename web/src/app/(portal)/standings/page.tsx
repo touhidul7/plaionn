@@ -255,10 +255,15 @@ export default async function StandingsPage({
             })
         )}
 
-        <p className="field-help">
-          Only independently approved results count. Points and tiebreaker order use the
-          season settings. Pending, corrected, and unreviewed scores are excluded.
-        </p>
+        <details style={{ marginTop: "14px", fontSize: "12.5px", color: "var(--muted)" }}>
+          <summary style={{ cursor: "pointer", fontWeight: 600, color: "var(--text)" }}>
+            Standings Rules &amp; Tiebreakers
+          </summary>
+          <p className="field-help" style={{ marginTop: "8px" }}>
+            Only independently approved results count. Points and tiebreaker order use the
+            season settings. Pending, corrected, and unreviewed scores are excluded.
+          </p>
+        </details>
       </section>
     </main>
   );

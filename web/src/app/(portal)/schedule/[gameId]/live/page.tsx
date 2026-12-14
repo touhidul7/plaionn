@@ -371,11 +371,13 @@ export default async function LiveGamePage({
       {/* 2b. theScore-Style Clips Video Carousel */}
       <TheScoreClipsCarousel gameId={gameId} homeTeam={homeName} awayTeam={awayName} />
 
-      {/* 3. Linescore Boxscore Table (theScore style) */}
+      {/* 3. Scoring by Period */}
       <section className="panel" style={{ marginBottom: "24px" }}>
         <div className="section-heading" style={{ margin: "0 0 16px" }}>
-          <h2 style={{ margin: 0 }}>Linescore</h2>
-          <span>Period-by-period scoring</span>
+          <h2 style={{ margin: 0 }}>Scoring by Period</h2>
+          <Link href="/schedule" className="text-link" style={{ fontSize: "12.5px" }}>
+            ← Back to Schedule
+          </Link>
         </div>
         <div className="table-wrap">
           <table className="table" style={{ textAlign: "center" }}>

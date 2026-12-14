@@ -69,8 +69,8 @@ export default async function PlayoffsPage({
       <div className="page-heading">
         <div>
           <p className="eyebrow">POSTSEASON CHAMPIONSHIP</p>
-          <h1>Playoff Tournament Brackets</h1>
-          <p>{data.league.name} · Live Series &amp; Elimination Trees</p>
+          <h1>Playoffs</h1>
+          <p>{data.league.name} · Elimination &amp; Championship Series</p>
         </div>
         <div style={{ display: "flex", gap: "0.5rem" }}>
           <Link className="button" href="/standings">

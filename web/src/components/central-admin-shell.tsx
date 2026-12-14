@@ -125,12 +125,9 @@ export function CentralAdminShell({
                   flexShrink: 0,
                 }}
               >
-                CENTRAL HQ
+                PLATFORM DASHBOARD
               </span>
             </div>
-            <span style={{ fontSize: "11px", color: "var(--muted)", whiteSpace: "nowrap" }}>
-              Multi-Tenant Operating System &amp; Governance
-            </span>
           </div>
         </div>
 

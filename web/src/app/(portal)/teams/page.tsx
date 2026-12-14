@@ -102,83 +102,19 @@ export default async function TeamsPage() {
                     </div>
                   </div>
 
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "10px",
-                      fontSize: "12px",
-                      color: "var(--muted)",
-                      padding: "8px 12px",
-                      background: "#0c1822",
-                      borderRadius: "8px",
-                      border: "1px solid rgba(255, 255, 255, 0.04)",
-                    }}
-                  >
-                    <span>● Verified Member Club</span>
-                    <span style={{ marginLeft: "auto", color: "var(--lime)", fontWeight: 700 }}>
-                      Official Entry
-                    </span>
-                  </div>
-
                   <div style={{ marginTop: "auto", paddingTop: "4px" }}>
                     <Link
                       href={`/teams/${t.entry_id}`}
                       className="button button-sm primary"
                       style={{ width: "100%", justifyContent: "center", padding: "10px" }}
                     >
-                      View Team &amp; Roster →
+                      View Team →
                     </Link>
                   </div>
                 </div>
               );
             })}
           </div>
-
-          {/* 2. Compact Overview Table */}
-          <section className="panel" style={{ padding: 0, overflow: "hidden" }}>
-            <div style={{ padding: "16px 24px", borderBottom: "1px solid var(--line)" }}>
-              <h3 style={{ margin: 0, fontSize: "15px" }}>All League Team Entries</h3>
-            </div>
-            <div className="table-wrap" style={{ margin: 0 }}>
-              <table className="table" style={{ width: "100%", margin: 0 }}>
-                <thead>
-                  <tr>
-                    <th scope="col">Team</th>
-                    <th scope="col">Season</th>
-                    <th scope="col">Division</th>
-                    <th scope="col" style={{ textAlign: "right" }}>Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {teams.map((t) => (
-                    <tr key={t.entry_id}>
-                      <td style={{ fontWeight: 800 }}>
-                        <Link href={`/teams/${t.entry_id}`} className="text-link">
-                          {t.name}
-                        </Link>
-                      </td>
-                      <td>{t.season_name}</td>
-                      <td>
-                        <span className="badge" style={{ fontSize: "10.5px" }}>
-                          {t.division_name}
-                        </span>
-                      </td>
-                      <td style={{ textAlign: "right" }}>
-                        <Link
-                          className="button button-sm button-outline"
-                          href={`/teams/${t.entry_id}`}
-                          style={{ fontSize: "11.5px", padding: "4px 12px" }}
-                        >
-                          View Roster →
-                        </Link>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
         </>
       )}
     </main>

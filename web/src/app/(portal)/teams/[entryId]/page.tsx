@@ -320,7 +320,7 @@ export default async function TeamRosterPage({
           <p className="eyebrow">{divisionName.toUpperCase()} · {seasonName.toUpperCase()}</p>
           <h1>{teamName}</h1>
           <p>
-            {activeCount} active players · {finalRoster.length} total on verified roster
+            {finalRoster.length} Players
           </p>
         </div>
         <div style={{ display: "flex", gap: "10px" }}>

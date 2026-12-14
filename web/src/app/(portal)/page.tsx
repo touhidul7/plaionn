@@ -96,30 +96,21 @@ export default async function Home({
 
   return (
     <>
-      {/* 1. Cinematic Photographic Arena Hero */}
+      {/* 1. League Hero */}
       <section className="plaionn-hero">
-        <div className="plaionn-hero-badge">
-          <span className="dot" />
-          <span>OFFICIAL HOCKEY LEAGUE · 2026 SEASON</span>
-        </div>
-
         <h1 className="plaionn-hero-title">
-          WELCOME TO {data.league.name.toUpperCase()}
+          {data.league.name}
         </h1>
-
-        <p className="plaionn-hero-sub">
-          Official home for live game schedules, scores, division standings, verified team rosters, and real-time game center tracking.
-        </p>
 
         <div className="plaionn-hero-actions">
           <Link className="plaionn-hero-btn" href="/teams">
-            Team Pages →
+            Teams →
           </Link>
           <Link className="plaionn-hero-btn-secondary" href="/schedule">
-            Schedule &amp; Scores
+            Schedule &amp; Results
           </Link>
           <Link className="plaionn-hero-btn-secondary" href="/standings">
-            Standings Table
+            Standings
           </Link>
         </div>
       </section>
@@ -319,41 +310,17 @@ export default async function Home({
               Switch
             </button>
           </form>
-
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "1fr 1fr",
-              gap: "10px",
-              paddingTop: "6px",
-              marginTop: "auto",
-            }}
-          >
-            <div style={{ background: "#111f2a", padding: "12px 14px", borderRadius: "8px", border: "1px solid rgba(255,255,255,0.04)" }}>
-              <span style={{ fontSize: "11px", color: "var(--muted)", display: "block" }}>Active Teams</span>
-              <strong style={{ fontSize: "18px", color: "var(--lime)" }}>{data.teams.length}</strong>
-            </div>
-            <div style={{ background: "#111f2a", padding: "12px 14px", borderRadius: "8px", border: "1px solid rgba(255,255,255,0.04)" }}>
-              <span style={{ fontSize: "11px", color: "var(--muted)", display: "block" }}>Divisions</span>
-              <strong style={{ fontSize: "18px", color: "var(--text)" }}>{data.divisions.length}</strong>
-            </div>
-          </div>
         </div>
       </section>
 
-      {/* 3. Official Division Standings Table */}
+      {/* 3. Division Standings */}
       <section style={{ marginBottom: "36px" }}>
         <div className="section-heading" style={{ marginBottom: "16px" }}>
-          <div>
-            <h2 style={{ fontSize: "20px", margin: 0 }}>
-              {selectedSeason ? `${selectedSeason.name} Standings` : "Division Standings"}
-            </h2>
-            <p style={{ margin: "4px 0 0", fontSize: "13px", color: "var(--muted)" }}>
-              Official points race, wins, goal differential, and tiebreakers.
-            </p>
-          </div>
+          <h2 style={{ fontSize: "20px", margin: 0 }}>
+            {selectedSeason ? `${selectedSeason.name} Standings` : "Standings"}
+          </h2>
           <Link href="/standings" className="text-link" style={{ fontSize: "13px", fontWeight: 700 }}>
-            Full Standings Table →
+            Standings →
           </Link>
         </div>
 
@@ -495,17 +462,12 @@ export default async function Home({
         </section>
       </section>
 
-      {/* 4. Active Member Clubs Showcase */}
+      {/* 4. Teams */}
       <section style={{ marginBottom: "36px" }}>
         <div className="section-heading" style={{ marginBottom: "16px" }}>
-          <div>
-            <h2 style={{ fontSize: "20px", margin: 0 }}>League Member Clubs</h2>
-            <p style={{ margin: "4px 0 0", fontSize: "13px", color: "var(--muted)" }}>
-              Explore active team profiles, rosters, and schedules.
-            </p>
-          </div>
+          <h2 style={{ fontSize: "20px", margin: 0 }}>Teams</h2>
           <Link href="/teams" className="text-link" style={{ fontSize: "13px", fontWeight: 700 }}>
-            All Teams Directory →
+            All Teams →
           </Link>
         </div>
 
@@ -607,7 +569,7 @@ export default async function Home({
         >
           <div>
             <div style={{ fontSize: "28px", marginBottom: "8px" }}>✍</div>
-            <h3 style={{ margin: 0, fontSize: "17px" }}>Player Registration</h3>
+            <h3 style={{ margin: 0, fontSize: "17px" }}>Registration</h3>
             <p style={{ margin: "6px 0 0", fontSize: "13.5px", color: "var(--muted)", lineHeight: 1.5 }}>
               Sign digital liability waivers and choose individual or team payment options.
             </p>
@@ -631,7 +593,7 @@ export default async function Home({
         >
           <div>
             <div style={{ fontSize: "28px", marginBottom: "8px" }}>🎯</div>
-            <h3 style={{ margin: 0, fontSize: "17px" }}>Stats &amp; Scoring Race</h3>
+            <h3 style={{ margin: 0, fontSize: "17px" }}>League Leaders</h3>
             <p style={{ margin: "6px 0 0", fontSize: "13.5px", color: "var(--muted)", lineHeight: 1.5 }}>
               Follow the skater scoring race, goals, assists, goaltender save percentage, and GAA leaderboards.
             </p>
@@ -655,7 +617,7 @@ export default async function Home({
         >
           <div>
             <div style={{ fontSize: "28px", marginBottom: "8px" }}>🏆</div>
-            <h3 style={{ margin: 0, fontSize: "17px" }}>Playoffs &amp; Championship</h3>
+            <h3 style={{ margin: 0, fontSize: "17px" }}>Playoffs</h3>
             <p style={{ margin: "6px 0 0", fontSize: "13.5px", color: "var(--muted)", lineHeight: 1.5 }}>
               View championship playoff brackets, series matchups, elimination schedules, and past champions.
             </p>
