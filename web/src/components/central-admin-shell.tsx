@@ -44,7 +44,7 @@ export function CentralAdminShell({
 
   const navTabs = [
     { key: "leagues", label: isLeagueAdminOnly ? "My League" : "Leagues & Domains", icon: "🏆", badge: initialLeagues.length },
-    ...(showUserSettings ? [{ key: "users", label: "Platform Users & Roles", icon: "👥" }] : []),
+    ...(showUserSettings ? [{ key: "users", label: "Users & Access", icon: "👥" }] : []),
     { key: "settings", label: "Admin Settings", icon: "⚙️" },
   ];
 
@@ -256,7 +256,7 @@ export function CentralAdminShell({
         {/* Tab 2: Platform Users & Access Roles (Super Admin) */}
         {activeTab === "users" && showUserSettings && (
           <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
-            <AdminUsersManager />
+            <AdminUsersManager leaguesList={initialLeagues.map((l) => l.name)} />
 
             {/* Embedded Roles & Permissions Matrix */}
             <div className="panel" style={{ padding: "24px", background: "#0c1822", border: "1px solid #162634", borderRadius: "12px" }}>

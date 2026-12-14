@@ -560,7 +560,7 @@ export async function createRosterPlayerAction({
     { onConflict: "league_id,player_id" }
   );
 
-  // 3. Upsert roster membership
+  // 3. Upsert roster membership as unclaimed ("pending") until player links account & signs waiver
   const { error: rErr } = await supabase.from("roster_memberships").upsert(
     {
       league_id: leagueId,
@@ -568,26 +568,57 @@ export async function createRosterPlayerAction({
       player_id: playerId,
       jersey_number: jerseyNumber || 0,
       position: position || "F",
-      status: status || "active",
+      status: "pending",
     },
     { onConflict: "team_entry_id,player_id" }
   );
 
   if (rErr) return { success: false, message: rErr.message };
 
-  // 4. Save registration record with email if provided
+  // 4. Save unclaimed registration record & unique invitation if email provided (no duplicate)
   if (cleanEmail) {
-    await supabase.from("player_registrations").insert({
+    const { data: existingReg } = await supabase
+      .from("player_registrations")
+      .select("id")
+      .eq("league_id", leagueId)
+      .eq("player_id", playerId)
+      .maybeSingle();
+
+    if (!existingReg) {
+      await supabase.from("player_registrations").insert({
+        league_id: leagueId,
+        user_id: cleanEmail,
+        player_id: playerId,
+        position: position || "F",
+        status: "pending_waiver",
+      });
+    }
+
+    const db = createServiceClient();
+    await db.from("league_announcements").insert({
       league_id: leagueId,
-      user_id: cleanEmail,
-      player_id: playerId,
-      position: position || "F",
-      status: status === "active" ? "cleared" : "pending_waiver",
+      team_entry_id: teamEntryId,
+      author_id: access.user.id,
+      title: "__PLAYER_INVITE__",
+      message: JSON.stringify({
+        token: crypto.randomUUID(),
+        playerId,
+        email: cleanEmail,
+        playerName: cleanName,
+        claimed: false,
+        createdAt: new Date().toISOString(),
+      }),
+      priority: "standard",
+      is_pinned: false,
+      expires_at: "2000-01-01T00:00:00.000Z",
     });
   }
 
   revalidatePath(`/admin/league/${leagueId}`);
-  return { success: true, message: `Player "${cleanName}" registered and added to team roster.` };
+  return {
+    success: true,
+    message: `Created unclaimed roster entry for "${cleanName}". Eligibility requires account linking, waiver signature, and applicable payment.`,
+  };
 }
 
 export async function updateGameStatusAction({
@@ -608,8 +639,38 @@ export async function updateGameStatusAction({
   const { error } = await supabase.from("games").update({ status }).eq("id", gameId).eq("league_id", leagueId);
   if (error) return { success: false, message: error.message };
 
+  if (status === "final") {
+    const db = createServiceClient();
+    const [{ data: gameRow }, { data: goalRows }, { data: voidRows }] = await Promise.all([
+      db.from("games").select("home_entry_id, away_entry_id").eq("id", gameId).maybeSingle(),
+      db.from("game_events").select("id, team_entry_id").eq("game_id", gameId).eq("event_kind", "goal"),
+      db.from("game_event_voids").select("event_id").eq("game_id", gameId),
+    ]);
+    if (gameRow) {
+      const voidIds = new Set((voidRows || []).map((v: any) => v.event_id));
+      const validGoals = (goalRows || []).filter((g: any) => !voidIds.has(g.id));
+      const homeScore = validGoals.filter((g: any) => g.team_entry_id === gameRow.home_entry_id).length;
+      const awayScore = validGoals.filter((g: any) => g.team_entry_id === gameRow.away_entry_id).length;
+      await db.from("game_results").upsert(
+        {
+          game_id: gameId,
+          league_id: leagueId,
+          home_score: homeScore,
+          away_score: awayScore,
+          status: "approved",
+          decision: "regulation",
+        },
+        { onConflict: "game_id" },
+      );
+    }
+  }
+
   revalidatePath(`/admin/league/${leagueId}`);
+  revalidatePath("/");
   revalidatePath("/schedule");
+  revalidatePath("/standings");
+  revalidatePath("/leaders");
+  revalidatePath(`/schedule/${gameId}/live`);
   return { success: true, message: `Game status updated to ${status}.` };
 }
 
@@ -665,6 +726,28 @@ export async function recordGamePlayEventAction({
   }
 
   const supabase = createServiceClient();
+
+  if (eventKind === "goal") {
+    if (assistOneId && assistTwoId && assistOneId === assistTwoId) {
+      return { success: false, message: "Primary and secondary assistants cannot be the same player." };
+    }
+    if (playerId && (assistOneId === playerId || assistTwoId === playerId)) {
+      return { success: false, message: "A goal scorer cannot assist their own goal." };
+    }
+  }
+
+  const { data: gameRow } = await supabase
+    .from("games")
+    .select("status")
+    .eq("id", gameId)
+    .maybeSingle();
+  if (gameRow?.status === "final") {
+    return { success: false, message: "Game is Final & locked. Reopen Game with a reason before recording events." };
+  }
+  if (gameRow?.status !== "in_progress") {
+    return { success: false, message: "Start Game first so match status is Live before recording plays." };
+  }
+
   const { error } = await supabase.from("game_events").insert({
     game_id: gameId,
     league_id: leagueId,

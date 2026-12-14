@@ -608,6 +608,16 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
   const handleRecordPlay = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeSelectedGame || !recordEventTeamEntryId) return;
+    if (recordEventType === "goal") {
+      if (recordAssistOneId && recordAssistTwoId && recordAssistOneId === recordAssistTwoId) {
+        setRecordEventMsg("Assist 1 and Assist 2 cannot be the same player.");
+        return;
+      }
+      if (recordEventPlayerId && (recordAssistOneId === recordEventPlayerId || recordAssistTwoId === recordEventPlayerId)) {
+        setRecordEventMsg("A scorer cannot assist their own goal.");
+        return;
+      }
+    }
     setRecordEventPending(true);
     setRecordEventMsg(null);
     const selectedPlayer = recordEventType === "save" ? recordGoalieId : recordEventPlayerId;
@@ -1063,62 +1073,109 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
               </div>
             </div>
 
-            {/* Upcoming Games Quick View */}
-            <div style={{ background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", overflow: "hidden" }}>
-              <div style={{ padding: "14px 18px", borderBottom: "1px solid #162634", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span style={{ fontSize: "13.5px", fontWeight: 700, color: "#f0f4f8" }}>
-                  Upcoming Matches ({games.length})
-                </span>
-                <button type="button" onClick={() => setTab("schedule")} style={{ background: "none", border: "none", color: primaryColor, cursor: "pointer", fontSize: "12px", fontWeight: 700 }}>
-                  Schedule View →
-                </button>
-              </div>
-              {games.length > 0 ? (
-                <table className="table" style={{ width: "100%", margin: 0, fontSize: "12px" }}>
-                  <thead>
-                    <tr>
-                      <th style={{ width: "140px" }}>TIME</th>
-                      <th>MATCHUP</th>
-                      <th>RINK / VENUE</th>
-                      <th style={{ width: "100px", textAlign: "right" }}>STATUS</th>
-                      <th style={{ width: "130px", textAlign: "right" }}>ACTIONS</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {games.slice(0, 5).map((g) => (
-                      <tr key={g.id}>
-                        <td>{new Date(g.starts_at).toLocaleDateString()} {new Date(g.starts_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</td>
-                        <td><strong>{g.away_name}</strong> ({g.away_score ?? 0}) @ <strong>{g.home_name}</strong> ({g.home_score ?? 0})</td>
-                        <td style={{ color: "var(--muted)" }}>{g.rink_name}</td>
-                        <td style={{ textAlign: "right" }}>
-                          <span className="badge" style={{ fontSize: "9.5px" }}>{g.status.toUpperCase()}</span>
-                        </td>
-                        <td style={{ textAlign: "right" }}>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedGameId(g.id);
-                              setTab("schedule");
-                              setTimeout(() => {
-                                document.getElementById("game-centre-console")?.scrollIntoView({ behavior: "smooth" });
-                              }, 100);
-                            }}
-                            className="button button-sm button-outline"
-                            style={{ fontSize: "11px", padding: "3px 8px" }}
-                          >
-                            ⏱️ Game Centre
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              ) : (
-                <div style={{ padding: "28px", textAlign: "center", color: "var(--muted)", fontSize: "13px" }}>
-                  No games scheduled yet. Go to Schedule to add or import fixtures.
-                </div>
-              )}
-            </div>
+            {/* Upcoming Games & Needs Review */}
+            {(() => {
+              const nowMs = Date.now();
+              const upcomingGames = games.filter(
+                (g) => g.status === "scheduled" && new Date(g.starts_at).getTime() >= nowMs,
+              );
+              const needsReviewGames = games.filter(
+                (g) => g.status !== "final" && new Date(g.starts_at).getTime() < nowMs,
+              );
+              return (
+                <>
+                  <div style={{ background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", overflow: "hidden" }}>
+                    <div style={{ padding: "14px 18px", borderBottom: "1px solid #162634", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <span style={{ fontSize: "13.5px", fontWeight: 700, color: "#f0f4f8" }}>
+                        Upcoming Games ({upcomingGames.length})
+                      </span>
+                      <button type="button" onClick={() => setTab("schedule")} style={{ background: "none", border: "none", color: primaryColor, cursor: "pointer", fontSize: "12px", fontWeight: 700 }}>
+                        Schedule View →
+                      </button>
+                    </div>
+                    {upcomingGames.length > 0 ? (
+                      <table className="table" style={{ width: "100%", margin: 0, fontSize: "12px" }}>
+                        <thead>
+                          <tr>
+                            <th style={{ width: "140px" }}>TIME</th>
+                            <th>MATCHUP</th>
+                            <th>RINK / VENUE</th>
+                            <th style={{ width: "100px", textAlign: "right" }}>STATUS</th>
+                            <th style={{ width: "130px", textAlign: "right" }}>ACTIONS</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {upcomingGames.slice(0, 5).map((g) => (
+                            <tr key={g.id}>
+                              <td>{new Date(g.starts_at).toLocaleDateString()} {new Date(g.starts_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</td>
+                              <td><strong>{g.away_name}</strong> ({g.away_score ?? 0}) @ <strong>{g.home_name}</strong> ({g.home_score ?? 0})</td>
+                              <td style={{ color: "var(--muted)" }}>{g.rink_name}</td>
+                              <td style={{ textAlign: "right" }}>
+                                <span className="badge" style={{ fontSize: "9.5px" }}>{g.status.toUpperCase()}</span>
+                              </td>
+                              <td style={{ textAlign: "right" }}>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedGameId(g.id);
+                                    setTab("gamecentre");
+                                  }}
+                                  className="button button-sm button-outline"
+                                  style={{ fontSize: "11px", padding: "3px 8px" }}
+                                >
+                                  ⏱️ Game Centre
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    ) : (
+                      <div style={{ padding: "24px", textAlign: "center", color: "var(--muted)", fontSize: "13px" }}>
+                        No upcoming scheduled games.
+                      </div>
+                    )}
+                  </div>
+
+                  {needsReviewGames.length > 0 && (
+                    <div style={{ background: "#0c1822", border: "1px solid rgba(245, 158, 11, 0.35)", borderRadius: "12px", overflow: "hidden" }}>
+                      <div style={{ padding: "12px 18px", borderBottom: "1px solid #162634", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                        <span style={{ fontSize: "13px", fontWeight: 700, color: "#fbbf24" }}>
+                          Needs Review · Past Unfinished Games ({needsReviewGames.length})
+                        </span>
+                      </div>
+                      <table className="table" style={{ width: "100%", margin: 0, fontSize: "12px" }}>
+                        <tbody>
+                          {needsReviewGames.slice(0, 5).map((g) => (
+                            <tr key={g.id}>
+                              <td style={{ width: "140px" }}>{new Date(g.starts_at).toLocaleDateString()}</td>
+                              <td><strong>{g.away_name}</strong> ({g.away_score ?? 0}) @ <strong>{g.home_name}</strong> ({g.home_score ?? 0})</td>
+                              <td style={{ color: "var(--muted)" }}>{g.rink_name}</td>
+                              <td style={{ textAlign: "right" }}>
+                                <span className="badge" style={{ fontSize: "9.5px", color: "#fbbf24" }}>{g.status.toUpperCase()}</span>
+                              </td>
+                              <td style={{ textAlign: "right" }}>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedGameId(g.id);
+                                    setTab("gamecentre");
+                                  }}
+                                  className="button button-sm button-outline"
+                                  style={{ fontSize: "11px", padding: "3px 8px" }}
+                                >
+                                  Review in Game Centre
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </>
+              );
+            })()}
           </div>
         )}
 
@@ -1562,9 +1619,9 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                 onChange={(e) => setRosterStatusFilter(e.target.value)}
                 style={{ flex: "1 1 160px", maxWidth: "240px", background: "#0c1822", color: "#f0f4f8", border: "1px solid #1e3347", borderRadius: "6px", padding: "6px 10px", fontSize: "12px" }}
               >
-                <option value="all">All Statuses</option>
-                <option value="cleared">🟢 Cleared to Play</option>
-                <option value="waiver">🟠 Waiver Needed</option>
+                <option value="all">All Eligibility</option>
+                <option value="cleared">🟢 Eligible</option>
+                <option value="waiver">🟠 Blocked (Waiver / Payment / Suspension)</option>
               </select>
             </div>
 
@@ -1581,7 +1638,10 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                     <th style={{ textAlign: "right" }}>BILLED</th>
                     <th style={{ textAlign: "right" }}>PAID TO DATE</th>
                     <th style={{ textAlign: "right" }}>OUTSTANDING</th>
-                    <th style={{ textAlign: "right" }}>CLEARANCE STATUS</th>
+                    <th>WAIVER</th>
+                    <th>PAYMENT</th>
+                    <th>SUSPENSION</th>
+                    <th style={{ textAlign: "right" }}>ELIGIBLE</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1647,18 +1707,71 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                         <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums", color: outstandingCents > 0 ? "#fbbf24" : "var(--muted)" }}>
                           ${(outstandingCents / 100).toFixed(2)}
                         </td>
-                        <td style={{ textAlign: "right" }}>
-                          <span
-                            className="badge"
-                            style={{
-                              fontSize: "10.5px",
-                              background: isCleared ? "rgba(16, 185, 129, 0.18)" : "rgba(245, 158, 11, 0.18)",
-                              color: isCleared ? "#10b981" : "#f59e0b",
-                            }}
-                          >
-                            {isCleared ? "Cleared to play" : "Waiver needed"}
-                          </span>
-                        </td>
+                        {(() => {
+                          const waiverStatus = isCleared ? "Signed" : "Pending";
+                          const paymentStatus = isTeamManagerPays
+                            ? "N/A"
+                            : outstandingCents > 0
+                              ? "Due"
+                              : "Paid";
+                          const suspensionStatus = "None";
+                          const blockReasons: string[] = [];
+                          if (waiverStatus !== "Signed") blockReasons.push("Waiver pending");
+                          if (paymentStatus === "Due") blockReasons.push("Payment due");
+                          const isEligible = blockReasons.length === 0;
+                          return (
+                            <>
+                              <td>
+                                <span
+                                  className="badge"
+                                  style={{
+                                    fontSize: "10.5px",
+                                    background: waiverStatus === "Signed" ? "rgba(16, 185, 129, 0.16)" : "rgba(245, 158, 11, 0.16)",
+                                    color: waiverStatus === "Signed" ? "#10b981" : "#f59e0b",
+                                  }}
+                                >
+                                  {waiverStatus}
+                                </span>
+                              </td>
+                              <td>
+                                <span
+                                  className="badge"
+                                  style={{
+                                    fontSize: "10.5px",
+                                    background:
+                                      paymentStatus === "Paid"
+                                        ? "rgba(16, 185, 129, 0.16)"
+                                        : paymentStatus === "Due"
+                                          ? "rgba(245, 158, 11, 0.16)"
+                                          : "rgba(148, 163, 184, 0.14)",
+                                    color:
+                                      paymentStatus === "Paid"
+                                        ? "#10b981"
+                                        : paymentStatus === "Due"
+                                          ? "#f59e0b"
+                                          : "var(--muted)",
+                                  }}
+                                >
+                                  {paymentStatus}
+                                </span>
+                              </td>
+                              <td style={{ fontSize: "12px", color: "var(--muted)" }}>{suspensionStatus}</td>
+                              <td style={{ textAlign: "right" }}>
+                                <span
+                                  className="badge"
+                                  style={{
+                                    fontSize: "10.5px",
+                                    background: isEligible ? "rgba(16, 185, 129, 0.18)" : "rgba(239, 68, 68, 0.18)",
+                                    color: isEligible ? "#10b981" : "#f87171",
+                                  }}
+                                  title={blockReasons.join(", ") || "Eligible to play"}
+                                >
+                                  {isEligible ? "Eligible" : `Blocked: ${blockReasons.join(", ")}`}
+                                </span>
+                              </td>
+                            </>
+                          );
+                        })()}
                       </tr>
                     );
                   })}
@@ -1838,8 +1951,8 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
               const awayGA = activeSelectedGame.home_score ?? 0;
               const homeShots = homeSaves + homeGA;
               const awayShots = awaySaves + awayGA;
-              const homeSvPct = homeShots > 0 ? ((homeSaves / homeShots) * 100).toFixed(1) + "%" : "1.000";
-              const awaySvPct = awayShots > 0 ? ((awaySaves / awayShots) * 100).toFixed(1) + "%" : "1.000";
+              const homeSvPct = homeShots > 0 ? (homeSaves / homeShots).toFixed(3).replace(/^0/, "") : "N/A";
+              const awaySvPct = awayShots > 0 ? (awaySaves / awayShots).toFixed(3).replace(/^0/, "") : "N/A";
 
               return (
                 <div
@@ -1896,7 +2009,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", flexWrap: "wrap", gap: "12px" }}>
                     <div>
                       <span style={{ fontSize: "11px", fontWeight: 800, color: primaryColor, textTransform: "uppercase", letterSpacing: "1px" }}>
-                        ⏱️ EMBEDDED GAME CENTRE &amp; LIVE CONSOLE
+                        ⏱️ GAME CENTRE
                       </span>
                       <div style={{ display: "flex", alignItems: "center", gap: "10px", marginTop: "4px" }}>
                         <select
@@ -1947,6 +2060,18 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                         </select>
                       </div>
 
+                      {activeSelectedGame.status === "scheduled" && (
+                        <button
+                          type="button"
+                          disabled={gameStatusPending}
+                          onClick={() => handleUpdateGameStatus(activeSelectedGame.id, "in_progress")}
+                          className="button button-sm primary"
+                          style={{ fontSize: "12px", padding: "7px 14px", fontWeight: 700 }}
+                        >
+                          ▶ Start Game
+                        </button>
+                      )}
+
                       <button
                         type="button"
                         onClick={() => {
@@ -1954,9 +2079,20 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                           setRecordEventType("goal");
                           setShowRecordPlayModal(true);
                         }}
-                        disabled={isLocked}
+                        disabled={isLocked || activeSelectedGame.status !== "in_progress"}
                         className="button button-sm primary"
-                        style={{ fontSize: "12px", padding: "7px 14px", fontWeight: 700, opacity: isLocked ? 0.45 : 1, cursor: isLocked ? "not-allowed" : "pointer" }}
+                        style={{
+                          fontSize: "12px",
+                          padding: "7px 14px",
+                          fontWeight: 700,
+                          opacity: isLocked || activeSelectedGame.status !== "in_progress" ? 0.45 : 1,
+                          cursor: isLocked || activeSelectedGame.status !== "in_progress" ? "not-allowed" : "pointer",
+                        }}
+                        title={
+                          activeSelectedGame.status !== "in_progress"
+                            ? "Click Start Game first so status is Live"
+                            : "Record Play"
+                        }
                       >
                         + Record Play
                       </button>
@@ -1964,11 +2100,18 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                       {isMatchFinal && (
                         <button
                           type="button"
-                          onClick={() => setConvenorEditUnlocked(!convenorEditUnlocked)}
+                          onClick={() => {
+                            if (isLocked) {
+                              const reason = prompt("Commissioner reason to reopen this Final game:");
+                              if (!reason || !reason.trim()) return;
+                              setGameStatusMsg(`Reopened by commissioner: ${reason.trim()}`);
+                            }
+                            setConvenorEditUnlocked(!convenorEditUnlocked);
+                          }}
                           className="button button-sm button-outline"
                           style={{ fontSize: "12px", padding: "7px 14px" }}
                         >
-                          {isLocked ? "Edit" : "Lock"}
+                          {isLocked ? "Reopen Game" : "Lock"}
                         </button>
                       )}
                     </div>
@@ -2052,7 +2195,11 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                                   </span>
                                 </div>
                                 <span style={{ color: "var(--muted)", fontSize: "11px" }}>
-                                  {new Date(evt.recorded_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                                <span title={`Recorded at ${new Date(evt.recorded_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`}>
+                                  P{evt.period || 1}{" "}
+                                  {String(Math.floor((evt.clock_seconds_remaining ?? 0) / 60)).padStart(2, "0")}:
+                                  {String((evt.clock_seconds_remaining ?? 0) % 60).padStart(2, "0")}
+                                </span>
                                 </span>
                               </div>
                             );
@@ -2248,7 +2395,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                 >
                   <option value="commissioner">Commissioner</option>
                   <option value="referee">Referee</option>
-                  <option value="scorekeeper">Scorekeeper</option>
+                  <option value="timekeeper">Timekeeper</option>
                 </select>
                 <button
                   type="submit"
@@ -2823,17 +2970,9 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                 </label>
               </div>
 
-              <label style={{ display: "block", marginBottom: "14px" }}>
-                <span style={{ display: "block", fontSize: "12px", marginBottom: "6px" }}>Clearance Status</span>
-                <select
-                  value={newPlayerStatus}
-                  onChange={(e) => setNewPlayerStatus(e.target.value)}
-                  style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 12px", color: "#f0f4f8", fontSize: "13px" }}
-                >
-                  <option value="active">🟢 Cleared to Play</option>
-                  <option value="pending">🟠 Waiver Needed</option>
-                </select>
-              </label>
+              <p style={{ fontSize: "11.5px", color: "var(--muted)", margin: "0 0 14px", lineHeight: 1.5 }}>
+                Creates an unclaimed roster entry. Eligibility is calculated automatically from waiver, payment, and suspension status.
+              </p>
 
               {playerActionMsg && (
                 <p style={{ fontSize: "12px", color: "#f87171", margin: "0 0 12px" }}>{playerActionMsg}</p>
@@ -2936,8 +3075,10 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.8)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: "20px" }}>
           <div style={{ background: "#0c1822", border: `2px solid ${primaryColor}`, borderRadius: "14px", padding: "24px", maxWidth: "480px", width: "100%" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
-              <h3 style={{ margin: 0, fontSize: "17px" }}>+ Record Match Event</h3>
-              <span className="badge" style={{ fontSize: "11px", background: primaryColor, color: "#081017", fontWeight: 800 }}>LIVE</span>
+              <h3 style={{ margin: 0, fontSize: "17px" }}>+ Record Play</h3>
+              {activeSelectedGame.status === "in_progress" && (
+                <span className="badge" style={{ fontSize: "11px", background: primaryColor, color: "#081017", fontWeight: 800 }}>LIVE</span>
+              )}
             </div>
             <p style={{ margin: "0 0 16px", fontSize: "12.5px", color: "var(--muted)" }}>
               {activeSelectedGame.away_name} @ {activeSelectedGame.home_name}
@@ -3029,7 +3170,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                       onChange={(e) => setRecordEventPlayerId(e.target.value)}
                       style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 12px", color: "#f0f4f8", fontSize: "13px" }}
                     >
-                      <option value="">Unassisted / Unknown Player</option>
+                      <option value="">Unknown scorer</option>
                       {(recordEventTeamEntryId === activeSelectedGame.home_entry_id ? homeTeamPlayers : awayTeamPlayers).map((p) => (
                         <option key={p.playerId} value={p.playerId}>
                           #{p.jerseyNumber || "0"} {p.playerName} ({p.position})

@@ -123,8 +123,10 @@ export default async function LiveGamePage({
   const voidIds = new Set(((voidsRes?.data as any[]) || []).map((v) => v.event_id));
   const events = ((eventsRes?.data as any[]) || []).filter((e) => !voidIds.has(e.id));
 
-  const isCompleted = fixture.status === "completed" || gameResultRes.data?.status === "approved";
-  const isLive = fixture.status === "in_progress" || fixture.status === "live" || (events.length > 0 && !isCompleted);
+  const isFinal = fixture.status === "final" || fixture.status === "completed";
+  const isApproved = gameResultRes.data?.status === "approved";
+  const isCompleted = isFinal || isApproved;
+  const isLive = (fixture.status === "in_progress" || fixture.status === "live") && !isCompleted;
 
   // Filter real goals and penalties
   const realGoals = events.filter((e) => e.event_kind === "goal");
@@ -146,9 +148,9 @@ export default async function LiveGamePage({
   const awayOT = awayGoals.filter((e) => e.period > 3).length;
   const awayTotal = awayP1 + awayP2 + awayP3 + awayOT;
 
-  // Real scores — 0 if unplayed or no goals
-  const displayHomeTotal: number = gameResultRes.data?.home_score ?? homeTotal;
-  const displayAwayTotal: number = gameResultRes.data?.away_score ?? awayTotal;
+  // Real scores — reconcile recorded goal events with authoritative result
+  const displayHomeTotal: number = realGoals.length > 0 ? homeTotal : (gameResultRes.data?.home_score ?? 0);
+  const displayAwayTotal: number = realGoals.length > 0 ? awayTotal : (gameResultRes.data?.away_score ?? 0);
 
   const displayAwayP1 = awayP1;
   const displayAwayP2 = awayP2;
@@ -585,50 +587,7 @@ export default async function LiveGamePage({
         </section>
       </div>
 
-      {/* 8. Goaltenders Boxscore */}
-      <section className="panel" style={{ marginBottom: "24px" }}>
-        <div className="section-heading" style={{ margin: "0 0 16px" }}>
-          <h2 style={{ margin: 0 }}>Goaltending</h2>
-          <span>Netminder saves &amp; percentages</span>
-        </div>
-        <div className="table-wrap">
-          <table className="table" style={{ textAlign: "center" }}>
-            <thead>
-              <tr>
-                <th scope="col" style={{ textAlign: "left" }}>Goaltender</th>
-                <th scope="col" style={{ textAlign: "left" }}>Team</th>
-                <th scope="col">SA</th>
-                <th scope="col">GA</th>
-                <th scope="col" style={{ color: "var(--lime)" }}>SV</th>
-                <th scope="col">SV%</th>
-                <th scope="col">TOI</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td style={{ textAlign: "left", fontWeight: 700 }}>#{awayGoalie.number} {awayGoalie.name}</td>
-                <td style={{ textAlign: "left" }}>{awayName}</td>
-                <td>{awayGoalie.sa}</td>
-                <td>{awayGoalie.ga}</td>
-                <td style={{ color: "var(--lime)", fontWeight: 700 }}>{awayGoalie.sv}</td>
-                <td>{(awayGoalie.sv / awayGoalie.sa).toFixed(3)}</td>
-                <td>{awayGoalie.toi}</td>
-              </tr>
-              <tr>
-                <td style={{ textAlign: "left", fontWeight: 700 }}>#{homeGoalie.number} {homeGoalie.name}</td>
-                <td style={{ textAlign: "left" }}>{homeName}</td>
-                <td>{homeGoalie.sa}</td>
-                <td>{homeGoalie.ga}</td>
-                <td style={{ color: "var(--lime)", fontWeight: 700 }}>{homeGoalie.sv}</td>
-                <td>{(homeGoalie.sv / homeGoalie.sa).toFixed(3)}</td>
-                <td>{homeGoalie.toi}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      {/* 9. Penalties Summary */}
+      {/* 8. Penalties Summary */}
       <section className="panel" style={{ marginBottom: "24px" }}>
         <div className="section-heading" style={{ margin: "0 0 16px" }}>
           <h2 style={{ margin: 0 }}>Penalties Summary</h2>

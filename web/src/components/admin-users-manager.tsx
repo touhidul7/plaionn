@@ -1,268 +1,523 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  CANONICAL_ROLES,
+  ROLE_COLORS,
+  ROLE_DESCRIPTIONS,
+  formatGrantScope,
+  type CanonicalRole,
+  type UserRoleGrant,
+} from "@/lib/admin-permissions";
 
-export interface PlatformUser {
+interface DirectoryUser {
   id: string;
   name: string;
   email: string;
-  userType:
-    | "Super Admin"
-    | "Regular Admin"
-    | "League Admin"
-    | "Team Manager"
-    | "Referee"
-    | "Timekeeper"
-    | "Player";
-  scope: string;
-  status: "Active" | "Pending" | "Suspended";
-  waiverStatus: string;
-  color: string;
+  grants: UserRoleGrant[];
+  rolesSummary: CanonicalRole[];
+  accessSummary: string[];
+  accountStatus: "Invited" | "Active" | "Deactivated";
+  inviteExpired: boolean;
+  inviteRevoked: boolean;
+  lastSignInAt: string | null;
+  invitedAt: string | null;
 }
 
-const ROLE_COLORS: Record<PlatformUser["userType"], string> = {
-  "Super Admin": "#ef4444",
-  "Regular Admin": "#f59e0b",
-  "League Admin": "#10b981",
-  "Team Manager": "#3b82f6",
-  Referee: "#eab308",
-  Timekeeper: "#06b6d4",
-  Player: "#8b5cf6",
-};
-
-export const AVAILABLE_LEAGUES = [
-  "Wave Adult Hockey League (WAHL)",
-  "Bangladesh Hockey League (BHL)",
-  "Canada Hockey League (CHL)",
-  "Italy Hockey League (IHL)",
-];
-
-export const AVAILABLE_TEAMS = [
-  "Harbour Wolves",
-  "Wave Breakers",
-  "Coastal Frost",
-  "Metro Blades",
-  "Northline HC",
-  "Dhaka Gladiators",
-  "Chittagong Warriors",
-  "Sylhet Strikers",
-  "Rajshahi Rangers",
-  "Ottawa Titans",
-  "Montreal Royals",
-  "Milano Vipers",
-  "Roma Gladiators",
-];
-
-export const AVAILABLE_RINKS = [
-  "Metro Arena · Rink 1",
-  "Metro Arena · Rink 2",
-  "Wave Twin Rinks · Rink A",
-  "National Hockey Stadium",
-];
-
-function cleanWaiverStatus(status?: string): string {
-  if (!status) return "Cleared & Signed";
-  return status
-    .replace(/via GHL/gi, "& Signed")
-    .replace(/GHL Signature/gi, "Signature")
-    .replace(/GHL/gi, "")
-    .trim() || "Cleared & Signed";
+interface LeagueOption {
+  id: string;
+  name: string;
 }
 
-export function AdminUsersManager() {
-  const [users, setUsers] = useState<PlatformUser[]>([]);
-  const [leaguesList, setLeaguesList] = useState<string[]>([]);
+interface AccessHistoryEntry {
+  id: string;
+  actorEmail: string;
+  targetEmail: string;
+  action: string;
+  previousGrant: string;
+  newGrant: string;
+  reason: string;
+  createdAt: string;
+}
+
+function emptyGrant(leagues: LeagueOption[]): UserRoleGrant {
+  return {
+    role: "League Admin",
+    organization: "",
+    leagueId: leagues[0]?.id || "",
+    leagueName: leagues[0]?.name || "",
+    teamEntryId: "",
+    teamName: "",
+    gameId: "",
+    gameLabel: "",
+    expiresAt: "",
+  };
+}
+
+export function AdminUsersManager({
+  leaguesList: initialLeaguesList = [],
+}: {
+  leaguesList?: string[];
+}) {
+  const [users, setUsers] = useState<DirectoryUser[]>([]);
+  const [leagues, setLeagues] = useState<LeagueOption[]>(
+    initialLeaguesList.map((name, i) => ({ id: String(i), name })),
+  );
+  const [accessHistory, setAccessHistory] = useState<AccessHistoryEntry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+
   const [searchTerm, setSearchTerm] = useState("");
   const [filterRole, setFilterRole] = useState<string>("All");
+  const [filterLeague, setFilterLeague] = useState<string>("All");
+  const [filterStatus, setFilterStatus] = useState<string>("All");
+
   const [toast, setToast] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Modal state
-  const [isAddOpen, setIsAddOpen] = useState(false);
-  const [editingUser, setEditingUser] = useState<PlatformUser | null>(null);
+  // Invite modal state
+  const [isInviteOpen, setIsInviteOpen] = useState(false);
+  const [inviteName, setInviteName] = useState("");
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteGrants, setInviteGrants] = useState<UserRoleGrant[]>([]);
+  const [inviteReason, setInviteReason] = useState("");
 
-  // Form states for Add/Edit
-  const [formName, setFormName] = useState("");
-  const [formEmail, setFormEmail] = useState("");
-  const [formRole, setFormRole] = useState<PlatformUser["userType"]>("Player");
-  const [formScope, setFormScope] = useState("");
-  const [formWaiver, setFormWaiver] = useState("Cleared & Signed");
-  const [formStatus, setFormStatus] = useState<PlatformUser["status"]>("Active");
-
-  useEffect(() => {
-    Promise.all([fetch("/api/admin/users").then(r => r.json()), fetch("/api/admin/leagues").then(r => r.json())])
-      .then(([people, leagues]) => {
-        if (!people.success || !leagues.success) throw new Error("Could not load admin records.");
-        setUsers(people.users);
-        setLeaguesList(leagues.leagues.map((l: { name: string }) => l.name));
-      }).catch(() => setToast("Could not load server records. Please reload."));
-  }, []);
-
-  const saveUsers = (updated: PlatformUser[]) => setUsers(updated);
+  // Edit access modal state
+  const [editingUser, setEditingUser] = useState<DirectoryUser | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editGrants, setEditGrants] = useState<UserRoleGrant[]>([]);
+  const [editReason, setEditReason] = useState("");
 
   const showToast = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 3500);
+    setErrorMsg(null);
+    setTimeout(() => setToast(null), 5000);
   };
 
-  const handleRoleChange = (newRole: PlatformUser["userType"]) => {
-    setFormRole(newRole);
-    if (newRole === "Super Admin" || newRole === "Regular Admin") {
-      setFormScope("Global Platform");
-    } else if (newRole === "League Admin") {
-      setFormScope(leaguesList[0] || "");
-    } else if (newRole === "Team Manager" || newRole === "Player") {
-      setFormScope(AVAILABLE_TEAMS[0]);
-    } else if (newRole === "Timekeeper") {
-      setFormScope(AVAILABLE_RINKS[0]);
-    } else if (newRole === "Referee") {
-      setFormScope("Assigned Games");
+  const loadDirectory = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/admin/users");
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setUsers(data.users || []);
+        if (Array.isArray(data.leagues) && data.leagues.length > 0) {
+          setLeagues(data.leagues);
+        }
+        setAccessHistory(data.accessHistory || []);
+      } else {
+        setErrorMsg(data.message || "Could not load users and access.");
+      }
+    } catch {
+      setErrorMsg("Network error loading Users & Access.");
+    } finally {
+      setLoading(false);
     }
+  }, []);
+
+  useEffect(() => {
+    loadDirectory();
+  }, [loadDirectory]);
+
+  const filteredUsers = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return users.filter((u) => {
+      const matchesSearch =
+        !q ||
+        u.name.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q) ||
+        u.accessSummary.some((s) => s.toLowerCase().includes(q));
+      const matchesRole =
+        filterRole === "All" || u.grants.some((g) => g.role === filterRole);
+      const matchesLeague =
+        filterLeague === "All" ||
+        u.grants.some(
+          (g) => g.leagueId === filterLeague || g.leagueName === filterLeague,
+        );
+      const matchesStatus =
+        filterStatus === "All" || u.accountStatus === filterStatus;
+      return matchesSearch && matchesRole && matchesLeague && matchesStatus;
+    });
+  }, [users, searchTerm, filterRole, filterLeague, filterStatus]);
+
+  const openInviteModal = () => {
+    setInviteName("");
+    setInviteEmail("");
+    setInviteGrants([emptyGrant(leagues)]);
+    setInviteReason("");
+    setErrorMsg(null);
+    setIsInviteOpen(true);
   };
 
-  const openAddModal = () => {
-    setFormName("");
-    setFormEmail("");
-    setFormRole("Player");
-    setFormScope(AVAILABLE_TEAMS[0]);
-    setFormWaiver("Cleared & Signed");
-    setFormStatus("Active");
-    setIsAddOpen(true);
+  const openEditModal = (u: DirectoryUser) => {
+    setEditingUser(u);
+    setEditName(u.name);
+    setEditGrants(
+      u.grants.length > 0 ? u.grants.map((g) => ({ ...g })) : [emptyGrant(leagues)],
+    );
+    setEditReason("");
+    setErrorMsg(null);
   };
 
-  const handleAddUser = async (e: React.FormEvent) => {
+  const handleInviteSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formName.trim() || !formEmail.trim()) return;
-
-    const payload = {
-      name: formName.trim(),
-      email: formEmail.trim(),
-      userType: formRole,
-      scope: formScope.trim() || "Global Platform",
-      status: formStatus,
-      waiverStatus: formWaiver,
-    };
-
+    setBusy(true);
+    setErrorMsg(null);
     try {
       const res = await fetch("/api/admin/users", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          name: inviteName.trim(),
+          email: inviteEmail.trim(),
+          grants: inviteGrants,
+          reason: inviteReason.trim() || undefined,
+        }),
       });
       const data = await res.json();
-      if (data.success && data.user) {
-        const updated = [data.user, ...users.filter((u) => u.email !== data.user.email)];
-        saveUsers(updated);
-        setIsAddOpen(false);
-        showToast(data.message || "User and league assignment saved.");
-        return;
+      if (!res.ok || !data.success) {
+        setErrorMsg(data.message || "Could not send invitation.");
+      } else {
+        setIsInviteOpen(false);
+        showToast(data.message || "Invitation sent.");
+        await loadDirectory();
       }
-      showToast(data.message || "Could not save user.");
-    } catch { showToast("Could not save user. Please retry."); }
+    } catch {
+      setErrorMsg("Network error sending invitation.");
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const openEditModal = (u: PlatformUser) => {
-    setEditingUser(u);
-    setFormName(u.name);
-    setFormEmail(u.email);
-    setFormRole(u.userType);
-    setFormScope(u.scope);
-    setFormWaiver(u.waiverStatus);
-    setFormStatus(u.status);
-  };
-
-  const handleUpdateUser = async (e: React.FormEvent) => {
+  const handleEditSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingUser) return;
-
-    const payload = {
-      id: editingUser.id,
-      name: formName.trim(),
-      email: formEmail.trim(),
-      userType: formRole,
-      scope: formScope.trim() || editingUser.scope,
-      waiverStatus: formWaiver,
-      status: formStatus,
-    };
-
+    setBusy(true);
+    setErrorMsg(null);
     try {
       const res = await fetch("/api/admin/users", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          id: editingUser.id,
+          action: "edit_access",
+          name: editName.trim(),
+          grants: editGrants,
+          reason: editReason.trim() || "Access updated by administrator",
+        }),
       });
-      const result = await res.json();
-      if (!res.ok || !result.success) { showToast(result.message || "Could not save assignment."); return; }
-    } catch { showToast("Could not save assignment. Please retry."); return; }
-
-    const updated = users.map((u) => {
-      if (u.id === editingUser.id) {
-        return {
-          ...u,
-          name: formName.trim(),
-          email: formEmail.trim(),
-          userType: formRole,
-          scope: formScope.trim() || u.scope,
-          waiverStatus: formWaiver,
-          status: formStatus,
-          color: ROLE_COLORS[formRole],
-        };
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setErrorMsg(data.message || "Could not update access.");
+      } else {
+        setEditingUser(null);
+        showToast(data.message || "Access updated.");
+        await loadDirectory();
       }
-      return u;
-    });
-
-    saveUsers(updated);
-    setEditingUser(null);
-    showToast(`Updated ${formName}'s user type to ${formRole}!`);
-  };
-
-  const handleDeleteUser = async (u: PlatformUser) => {
-    if (confirm(`Are you sure you want to delete user "${u.name}" (${u.email})?`)) {
-      try {
-        const res = await fetch(`/api/admin/users?id=${encodeURIComponent(u.id)}`, {
-          method: "DELETE",
-        });
-        const result = await res.json();
-        if (!res.ok || !result.success) { showToast(result.message || "Could not delete user."); return; }
-      } catch { showToast("Could not delete user."); return; }
-      const updated = users.filter((x) => x.id !== u.id);
-      saveUsers(updated);
-      showToast(`User ${u.name} deleted.`);
+    } catch {
+      setErrorMsg("Network error updating access.");
+    } finally {
+      setBusy(false);
     }
   };
 
-  // Filtered users
-  const filteredUsers = users.filter((u) => {
-    const matchesSearch =
-      u.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      u.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      u.scope.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesRole = filterRole === "All" || u.userType === filterRole;
-    return matchesSearch && matchesRole;
-  });
+  const runRowAction = async (
+    user: DirectoryUser,
+    action:
+      | "resend_invite"
+      | "revoke_invite"
+      | "remove_from_league"
+      | "deactivate_account"
+      | "reactivate_account",
+    extra?: { leagueId?: string; reason?: string },
+  ) => {
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: user.id,
+          action,
+          ...extra,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setErrorMsg(data.message || "Action failed.");
+      } else {
+        showToast(data.message || "Updated.");
+        await loadDirectory();
+      }
+    } catch {
+      setErrorMsg("Network error running action.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const renderGrantEditor = (
+    grants: UserRoleGrant[],
+    setGrants: React.Dispatch<React.SetStateAction<UserRoleGrant[]>>,
+  ) => (
+    <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+      {grants.map((g, idx) => {
+        const needsOrg = g.role === "Organization Admin";
+        const needsLeague = ["Commissioner", "League Admin", "Finance Manager", "Referee", "Timekeeper"].includes(g.role);
+        const needsTeam = g.role === "Team Manager";
+        const needsGame = ["Referee", "Timekeeper"].includes(g.role);
+
+        return (
+          <div
+            key={idx}
+            style={{
+              background: "#081017",
+              border: "1px solid #1e3347",
+              borderRadius: "8px",
+              padding: "12px",
+              display: "flex",
+              flexDirection: "column",
+              gap: "8px",
+            }}
+          >
+            <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
+              <select
+                value={g.role}
+                onChange={(e) => {
+                  const role = e.target.value as CanonicalRole;
+                  setGrants((prev) =>
+                    prev.map((item, i) => (i === idx ? { ...item, role } : item)),
+                  );
+                }}
+                style={{
+                  flex: 1,
+                  minWidth: "180px",
+                  background: "#13232e",
+                  border: "1px solid var(--line)",
+                  borderRadius: "6px",
+                  padding: "7px 10px",
+                  color: "var(--text)",
+                  fontSize: "13px",
+                }}
+              >
+                {CANONICAL_ROLES.map((role) => (
+                  <option key={role} value={role}>
+                    {role}
+                  </option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                onClick={() => setGrants((prev) => prev.filter((_, i) => i !== idx))}
+                className="button button-sm"
+                style={{
+                  fontSize: "11px",
+                  padding: "5px 10px",
+                  background: "rgba(239, 68, 68, 0.14)",
+                  color: "#f87171",
+                  border: "1px solid rgba(239, 68, 68, 0.3)",
+                }}
+              >
+                Remove access
+              </button>
+            </div>
+
+            <div style={{ fontSize: "11px", color: "var(--muted)" }}>
+              {ROLE_DESCRIPTIONS[g.role]}
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
+              {needsOrg && (
+                <input
+                  type="text"
+                  placeholder="Organization name (required)"
+                  value={g.organization || ""}
+                  onChange={(e) =>
+                    setGrants((prev) =>
+                      prev.map((item, i) =>
+                        i === idx ? { ...item, organization: e.target.value } : item,
+                      ),
+                    )
+                  }
+                  style={{
+                    background: "#13232e",
+                    border: "1px solid var(--line)",
+                    borderRadius: "6px",
+                    padding: "6px 10px",
+                    color: "var(--text)",
+                    fontSize: "12.5px",
+                  }}
+                />
+              )}
+
+              {needsLeague && (
+                <select
+                  value={g.leagueId || ""}
+                  onChange={(e) => {
+                    const selected = leagues.find((l) => l.id === e.target.value);
+                    setGrants((prev) =>
+                      prev.map((item, i) =>
+                        i === idx
+                          ? {
+                              ...item,
+                              leagueId: selected?.id || "",
+                              leagueName: selected?.name || "",
+                            }
+                          : item,
+                      ),
+                    );
+                  }}
+                  style={{
+                    background: "#13232e",
+                    border: "1px solid var(--line)",
+                    borderRadius: "6px",
+                    padding: "6px 10px",
+                    color: "var(--text)",
+                    fontSize: "12.5px",
+                  }}
+                >
+                  <option value="">Select league…</option>
+                  {leagues.map((lg) => (
+                    <option key={lg.id} value={lg.id}>
+                      {lg.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {needsTeam && (
+                <input
+                  type="text"
+                  placeholder="Team name or entry ID (required)"
+                  value={g.teamName || ""}
+                  onChange={(e) =>
+                    setGrants((prev) =>
+                      prev.map((item, i) =>
+                        i === idx
+                          ? { ...item, teamName: e.target.value, teamEntryId: e.target.value }
+                          : item,
+                      ),
+                    )
+                  }
+                  style={{
+                    background: "#13232e",
+                    border: "1px solid var(--line)",
+                    borderRadius: "6px",
+                    padding: "6px 10px",
+                    color: "var(--text)",
+                    fontSize: "12.5px",
+                  }}
+                />
+              )}
+
+              {needsGame && (
+                <input
+                  type="text"
+                  placeholder="Assigned game ID / label"
+                  value={g.gameLabel || g.gameId || ""}
+                  onChange={(e) =>
+                    setGrants((prev) =>
+                      prev.map((item, i) =>
+                        i === idx
+                          ? { ...item, gameId: e.target.value, gameLabel: e.target.value }
+                          : item,
+                      ),
+                    )
+                  }
+                  style={{
+                    background: "#13232e",
+                    border: "1px solid var(--line)",
+                    borderRadius: "6px",
+                    padding: "6px 10px",
+                    color: "var(--text)",
+                    fontSize: "12.5px",
+                  }}
+                />
+              )}
+
+              <input
+                type="date"
+                title="Optional expiry date"
+                value={g.expiresAt ? g.expiresAt.slice(0, 10) : ""}
+                onChange={(e) =>
+                  setGrants((prev) =>
+                    prev.map((item, i) =>
+                      i === idx ? { ...item, expiresAt: e.target.value || null } : item,
+                    ),
+                  )
+                }
+                style={{
+                  background: "#13232e",
+                  border: "1px solid var(--line)",
+                  borderRadius: "6px",
+                  padding: "6px 10px",
+                  color: "var(--text)",
+                  fontSize: "12.5px",
+                }}
+              />
+            </div>
+          </div>
+        );
+      })}
+
+      <button
+        type="button"
+        onClick={() => setGrants((prev) => [...prev, emptyGrant(leagues)])}
+        className="button button-sm button-outline"
+        style={{ alignSelf: "flex-start", fontSize: "12px" }}
+      >
+        + Add role assignment
+      </button>
+    </div>
+  );
 
   return (
-    <section id="users" className="panel" style={{ padding: "24px" }}>
-      {/* Toast Alert */}
+    <section
+      className="panel"
+      style={{
+        padding: "24px",
+        background: "#0d1b24",
+        border: "1px solid var(--line)",
+        borderRadius: "12px",
+        marginTop: "24px",
+      }}
+    >
       {toast && (
         <div
           style={{
-            position: "fixed",
-            bottom: "24px",
-            right: "24px",
-            background: "#10b981",
-            color: "#000",
-            fontWeight: 800,
-            padding: "12px 20px",
+            marginBottom: "14px",
+            padding: "10px 14px",
             borderRadius: "8px",
-            boxShadow: "0 6px 20px rgba(0,0,0,0.5)",
-            zIndex: 9999,
+            background: "rgba(199, 244, 80, 0.14)",
+            border: "1px solid var(--lime)",
+            color: "var(--lime)",
+            fontSize: "13px",
+            fontWeight: 600,
           }}
         >
           ✓ {toast}
         </div>
       )}
+      {errorMsg && (
+        <div
+          style={{
+            marginBottom: "14px",
+            padding: "10px 14px",
+            borderRadius: "8px",
+            background: "rgba(239, 68, 68, 0.14)",
+            border: "1px solid #f87171",
+            color: "#f87171",
+            fontSize: "13px",
+            fontWeight: 600,
+          }}
+        >
+          {errorMsg}
+        </div>
+      )}
 
-      {/* Heading & Add User Action */}
+      {/* Heading & Invite Action */}
       <div
         style={{
           display: "flex",
@@ -274,74 +529,97 @@ export function AdminUsersManager() {
         }}
       >
         <div>
-          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-            <h2 style={{ margin: 0, fontSize: "20px", color: "var(--text)" }}>
-              Platform Users &amp; Permissions
-            </h2>
-            <span
-              className="badge"
-              style={{ background: "rgba(199, 244, 80, 0.15)", color: "var(--lime)", fontSize: "11px", fontWeight: 800 }}
-            >
-              Super User Controls Active
-            </span>
-          </div>
+          <h2 style={{ margin: 0, fontSize: "20px", color: "var(--text)" }}>
+            Users &amp; Access
+          </h2>
           <p style={{ margin: "4px 0 0", fontSize: "13px", color: "var(--muted)" }}>
-            Full control for Super User Shadhin: Add users, change user types, reassign scopes, or delete accounts.
+            Manage explicit role assignments, scoped league access, invitations, and account status.
           </p>
         </div>
 
         <button
-          onClick={openAddModal}
+          onClick={openInviteModal}
           className="button primary"
           style={{ fontSize: "13px", padding: "8px 18px", fontWeight: 700 }}
         >
-          + Add New User
+          + Invite user
         </button>
       </div>
 
-      {/* Filter and Search Controls */}
+      {/* Filters & Search */}
       <div
         style={{
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
           flexWrap: "wrap",
-          gap: "12px",
+          gap: "10px",
           marginBottom: "18px",
         }}
       >
-        <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
-          {[
-            "All",
-            "Super Admin",
-            "Regular Admin",
-            "League Admin",
-            "Team Manager",
-            "Referee",
-            "Timekeeper",
-            "Player",
-          ].map((role) => (
-            <button
-              key={role}
-              onClick={() => setFilterRole(role)}
-              className="button button-sm"
-              style={{
-                fontSize: "11.5px",
-                padding: "4px 10px",
-                background: filterRole === role ? "var(--lime)" : "#13232e",
-                color: filterRole === role ? "#000" : "var(--text)",
-                border: "1px solid var(--line)",
-                fontWeight: filterRole === role ? 800 : 500,
-              }}
-            >
-              {role}
-            </button>
-          ))}
+        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+          <select
+            value={filterLeague}
+            onChange={(e) => setFilterLeague(e.target.value)}
+            style={{
+              background: "#13232e",
+              border: "1px solid var(--line)",
+              borderRadius: "6px",
+              padding: "6px 10px",
+              color: "var(--text)",
+              fontSize: "12.5px",
+            }}
+          >
+            <option value="All">All Leagues</option>
+            {leagues.map((lg) => (
+              <option key={lg.id} value={lg.id}>
+                {lg.name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={filterRole}
+            onChange={(e) => setFilterRole(e.target.value)}
+            style={{
+              background: "#13232e",
+              border: "1px solid var(--line)",
+              borderRadius: "6px",
+              padding: "6px 10px",
+              color: "var(--text)",
+              fontSize: "12.5px",
+            }}
+          >
+            <option value="All">All Roles</option>
+            {CANONICAL_ROLES.map((role) => (
+              <option key={role} value={role}>
+                {role}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={filterStatus}
+            onChange={(e) => setFilterStatus(e.target.value)}
+            style={{
+              background: "#13232e",
+              border: "1px solid var(--line)",
+              borderRadius: "6px",
+              padding: "6px 10px",
+              color: "var(--text)",
+              fontSize: "12.5px",
+            }}
+          >
+            <option value="All">All Account Statuses</option>
+            <option value="Invited">Invited</option>
+            <option value="Active">Active</option>
+            <option value="Deactivated">Deactivated</option>
+          </select>
         </div>
 
         <input
           type="text"
-          placeholder="Search by name, email, or scope..."
+          placeholder="Search by name or email..."
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
           style={{
@@ -351,137 +629,253 @@ export function AdminUsersManager() {
             padding: "6px 14px",
             color: "var(--text)",
             fontSize: "13px",
-            minWidth: "260px",
+            minWidth: "240px",
           }}
         />
       </div>
 
-      {/* Users Interactive Table */}
+      {/* Directory Table */}
       <div style={{ overflowX: "auto" }}>
         <table className="table" style={{ width: "100%", margin: 0 }}>
           <thead>
             <tr>
-              <th>User &amp; Email</th>
-              <th>User Type / Role</th>
-              <th>Assigned Scope</th>
-              <th>Waiver Status</th>
-              <th>Status</th>
+              <th>Name &amp; email</th>
+              <th>Roles</th>
+              <th>Access to</th>
+              <th>Account status</th>
+              <th>Last sign-in</th>
               <th style={{ textAlign: "right" }}>Actions</th>
             </tr>
           </thead>
           <tbody>
-            {filteredUsers.map((usr) => (
-              <tr key={usr.id}>
-                <td>
-                  <div style={{ display: "flex", flexDirection: "column" }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                      <strong style={{ color: "var(--text)" }}>{usr.name}</strong>
-                      {usr.name.includes("Shadhin") && (
+            {loading ? (
+              <tr>
+                <td colSpan={6} style={{ textAlign: "center", padding: "24px", color: "var(--muted)" }}>
+                  Loading Users &amp; Access…
+                </td>
+              </tr>
+            ) : filteredUsers.length === 0 ? (
+              <tr>
+                <td colSpan={6} style={{ textAlign: "center", padding: "24px", color: "var(--muted)" }}>
+                  No matching accounts found.
+                </td>
+              </tr>
+            ) : (
+              filteredUsers.map((usr) => {
+                const leagueGrant = usr.grants.find((g) => g.leagueId);
+                return (
+                  <tr key={usr.id}>
+                    <td>
+                      <div style={{ display: "flex", flexDirection: "column" }}>
+                        <strong style={{ color: "var(--text)" }}>{usr.name}</strong>
+                        <span style={{ fontSize: "12px", color: "var(--muted)" }}>{usr.email}</span>
+                      </div>
+                    </td>
+                    <td>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
+                        {usr.grants.length === 0 ? (
+                          <span style={{ fontSize: "12px", color: "var(--muted)" }}>No roles</span>
+                        ) : (
+                          usr.grants.map((g, idx) => {
+                            const c = ROLE_COLORS[g.role] || "#8b5cf6";
+                            return (
+                              <span
+                                key={idx}
+                                className="badge"
+                                style={{
+                                  background: `${c}22`,
+                                  color: c,
+                                  border: `1px solid ${c}44`,
+                                  fontSize: "11px",
+                                  fontWeight: 700,
+                                }}
+                              >
+                                {g.role}
+                              </span>
+                            );
+                          })
+                        )}
+                      </div>
+                    </td>
+                    <td style={{ fontSize: "12.5px", color: "var(--text)" }}>
+                      {usr.grants.length === 0 ? (
+                        <span style={{ color: "var(--muted)" }}>No access assigned</span>
+                      ) : (
+                        <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+                          {usr.grants.map((g, idx) => (
+                            <span key={idx}>
+                              <strong>{g.role}:</strong> {formatGrantScope(g)}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </td>
+                    <td>
+                      <div style={{ display: "flex", flexDirection: "column", gap: "4px", alignItems: "flex-start" }}>
                         <span
                           className="badge"
                           style={{
-                            background: "rgba(239, 68, 68, 0.2)",
-                            color: "#ef4444",
-                            fontSize: "9px",
-                            padding: "1px 6px",
+                            fontSize: "10px",
+                            background:
+                              usr.accountStatus === "Active"
+                                ? "rgba(16, 185, 129, 0.2)"
+                                : usr.accountStatus === "Invited"
+                                  ? "rgba(245, 158, 11, 0.2)"
+                                  : "rgba(239, 68, 68, 0.2)",
+                            color:
+                              usr.accountStatus === "Active"
+                                ? "#10b981"
+                                : usr.accountStatus === "Invited"
+                                  ? "#f59e0b"
+                                  : "#ef4444",
                           }}
                         >
-                          YOU
+                          {usr.accountStatus}
                         </span>
-                      )}
-                    </div>
-                    <span style={{ fontSize: "12px", color: "var(--muted)" }}>{usr.email}</span>
-                  </div>
-                </td>
-                <td>
-                  <span
-                    className="badge"
-                    style={{
-                      background: `${usr.color}22`,
-                      color: usr.color,
-                      border: `1px solid ${usr.color}44`,
-                      fontSize: "11px",
-                      fontWeight: 700,
-                    }}
-                  >
-                    {usr.userType}
-                  </span>
-                </td>
-                <td style={{ fontSize: "13px", color: "var(--text)" }}>{usr.scope}</td>
-                <td style={{ fontSize: "12.5px" }}>
-                  {(() => {
-                    const statusText = cleanWaiverStatus(usr.waiverStatus);
-                    const isCleared = statusText.includes("Cleared") || statusText.includes("Signed");
-                    const isExempt = statusText.includes("Exempt");
-                    return (
-                      <span
-                        style={{
-                          color: isCleared
-                            ? "var(--lime)"
-                            : isExempt
-                            ? "#67e8f9"
-                            : "#f59e0b",
-                        }}
-                      >
-                        {isCleared ? "✓ " : ""}
-                        {statusText}
-                      </span>
-                    );
-                  })()}
-                </td>
-                <td>
-                  <span
-                    className="badge"
-                    style={{
-                      fontSize: "10px",
-                      background: usr.status === "Active" ? "rgba(16, 185, 129, 0.2)" : "rgba(239, 68, 68, 0.2)",
-                      color: usr.status === "Active" ? "#10b981" : "#ef4444",
-                    }}
-                  >
-                    {usr.status.toUpperCase()}
-                  </span>
-                </td>
-                <td style={{ textAlign: "right" }}>
-                  <div style={{ display: "inline-flex", gap: "8px" }}>
-                    <button
-                      onClick={() => openEditModal(usr)}
-                      className="button button-sm button-outline"
-                      style={{ fontSize: "11px", padding: "3px 10px" }}
-                      title="Change user type and permissions"
-                    >
-                      Edit Role
-                    </button>
-                    <button
-                      onClick={() => handleDeleteUser(usr)}
-                      className="button button-sm"
-                      style={{
-                        fontSize: "11px",
-                        padding: "3px 8px",
-                        background: "rgba(239, 68, 68, 0.15)",
-                        color: "#ef4444",
-                        border: "1px solid rgba(239, 68, 68, 0.3)",
-                      }}
-                      title="Delete user"
-                    >
-                      Delete
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
+                        {usr.inviteExpired && (
+                          <span style={{ fontSize: "10.5px", color: "#f87171" }}>
+                            {usr.inviteRevoked ? "Invite revoked" : "Invite expired"}
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                    <td style={{ fontSize: "12px", color: "var(--muted)" }}>
+                      {usr.lastSignInAt
+                        ? new Date(usr.lastSignInAt).toLocaleDateString("en-CA")
+                        : "Never"}
+                    </td>
+                    <td style={{ textAlign: "right" }}>
+                      <div style={{ display: "inline-flex", gap: "6px", flexWrap: "wrap", justifyContent: "flex-end" }}>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => openEditModal(usr)}
+                          className="button button-sm button-outline"
+                          style={{ fontSize: "11px", padding: "3px 9px" }}
+                          title="Edit role assignments (does not affect other accounts)"
+                        >
+                          Edit access
+                        </button>
+                        {usr.accountStatus === "Invited" && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => runRowAction(usr, "resend_invite")}
+                              className="button button-sm button-outline"
+                              style={{ fontSize: "11px", padding: "3px 9px" }}
+                              title="Resend invitation email for existing grants"
+                            >
+                              Resend invite
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => runRowAction(usr, "revoke_invite")}
+                              className="button button-sm button-outline"
+                              style={{ fontSize: "11px", padding: "3px 9px", color: "#f59e0b" }}
+                              title="Invalidate pending invitation and clear pending grants"
+                            >
+                              Revoke invite
+                            </button>
+                          </>
+                        )}
+                        {leagueGrant?.leagueId && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              runRowAction(usr, "remove_from_league", {
+                                leagueId: leagueGrant.leagueId || "",
+                                reason: `Removed from ${leagueGrant.leagueName || "league"}`,
+                              })
+                            }
+                            className="button button-sm button-outline"
+                            style={{ fontSize: "11px", padding: "3px 9px" }}
+                            title={`Removes membership in ${leagueGrant.leagueName || "this league"} only; keeps account and other leagues intact`}
+                          >
+                            Remove from league
+                          </button>
+                        )}
+                        {usr.accountStatus === "Deactivated" ? (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => runRowAction(usr, "reactivate_account")}
+                            className="button button-sm button-outline"
+                            style={{ fontSize: "11px", padding: "3px 9px", color: "var(--lime)" }}
+                          >
+                            Reactivate
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => runRowAction(usr, "deactivate_account")}
+                            className="button button-sm"
+                            style={{
+                              fontSize: "11px",
+                              padding: "3px 9px",
+                              background: "rgba(239, 68, 68, 0.14)",
+                              color: "#f87171",
+                              border: "1px solid rgba(239, 68, 68, 0.3)",
+                            }}
+                            title="Blocks sign-in and revokes active session access while preserving audit history"
+                          >
+                            Deactivate account
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })
+            )}
           </tbody>
         </table>
       </div>
 
-      {/* ADD USER MODAL */}
-      {isAddOpen && (
+      {/* Access History */}
+      {accessHistory.length > 0 && (
+        <div style={{ marginTop: "24px", borderTop: "1px solid var(--line)", paddingTop: "18px" }}>
+          <h3 style={{ margin: "0 0 10px", fontSize: "15px", color: "var(--text)" }}>
+            Access History
+          </h3>
+          <div style={{ overflowX: "auto", maxHeight: "220px", overflowY: "auto" }}>
+            <table className="table" style={{ width: "100%", margin: 0, fontSize: "12px" }}>
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Actor</th>
+                  <th>Account</th>
+                  <th>Previous grant</th>
+                  <th>New grant</th>
+                  <th>Reason</th>
+                </tr>
+              </thead>
+              <tbody>
+                {accessHistory.slice(0, 25).map((h) => (
+                  <tr key={h.id}>
+                    <td>{new Date(h.createdAt).toLocaleString("en-CA")}</td>
+                    <td>{h.actorEmail}</td>
+                    <td>{h.targetEmail}</td>
+                    <td style={{ color: "var(--muted)" }}>{h.previousGrant}</td>
+                    <td>{h.newGrant}</td>
+                    <td>{h.reason}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* INVITE USER MODAL */}
+      {isInviteOpen && (
         <div
           style={{
             position: "fixed",
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
+            inset: 0,
             background: "rgba(0,0,0,0.75)",
             backdropFilter: "blur(4px)",
             display: "flex",
@@ -496,32 +890,80 @@ export function AdminUsersManager() {
               background: "#0d1b24",
               border: "1px solid var(--line)",
               borderRadius: "14px",
-              padding: "28px",
+              padding: "24px",
               width: "100%",
-              maxWidth: "520px",
+              maxWidth: "600px",
+              maxHeight: "90vh",
+              overflowY: "auto",
             }}
           >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>
-              <h3 style={{ margin: 0, fontSize: "18px", color: "var(--text)" }}>Add New Platform User</h3>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
+              <h3 style={{ margin: 0, fontSize: "18px", color: "var(--text)" }}>Invite user</h3>
               <button
-                onClick={() => setIsAddOpen(false)}
+                type="button"
+                onClick={() => setIsInviteOpen(false)}
                 style={{ background: "none", border: "none", color: "var(--muted)", fontSize: "20px", cursor: "pointer" }}
               >
                 ✕
               </button>
             </div>
-
-            <form onSubmit={handleAddUser} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-              <div>
-                <label style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "6px" }}>
-                  Full Name
+            <p style={{ fontSize: "12px", color: "var(--muted)", margin: "0 0 14px" }}>
+              If an account already exists for this email, the new access grants will be added to that existing account.
+            </p>
+            <form onSubmit={handleInviteSubmit} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+                <label>
+                  <span style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "4px" }}>Full Name</span>
+                  <input
+                    required
+                    type="text"
+                    value={inviteName}
+                    onChange={(e) => setInviteName(e.target.value)}
+                    style={{
+                      width: "100%",
+                      background: "#13232e",
+                      border: "1px solid var(--line)",
+                      borderRadius: "6px",
+                      padding: "8px 12px",
+                      color: "var(--text)",
+                      fontSize: "13px",
+                    }}
+                  />
                 </label>
+                <label>
+                  <span style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "4px" }}>Email</span>
+                  <input
+                    required
+                    type="email"
+                    value={inviteEmail}
+                    onChange={(e) => setInviteEmail(e.target.value)}
+                    style={{
+                      width: "100%",
+                      background: "#13232e",
+                      border: "1px solid var(--line)",
+                      borderRadius: "6px",
+                      padding: "8px 12px",
+                      color: "var(--text)",
+                      fontSize: "13px",
+                    }}
+                  />
+                </label>
+              </div>
+
+              <div>
+                <span style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "6px" }}>
+                  Role Assignments
+                </span>
+                {renderGrantEditor(inviteGrants, setInviteGrants)}
+              </div>
+
+              <label>
+                <span style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "4px" }}>Reason (for Access History)</span>
                 <input
-                  required
                   type="text"
-                  value={formName}
-                  onChange={(e) => setFormName(e.target.value)}
-                  placeholder="e.g. Connor Bedard"
+                  placeholder="e.g. Assigned league commissioner for 2026 season"
+                  value={inviteReason}
+                  onChange={(e) => setInviteReason(e.target.value)}
                   style={{
                     width: "100%",
                     background: "#13232e",
@@ -529,234 +971,17 @@ export function AdminUsersManager() {
                     borderRadius: "6px",
                     padding: "8px 12px",
                     color: "var(--text)",
-                    fontSize: "13.5px",
+                    fontSize: "13px",
                   }}
                 />
-              </div>
+              </label>
 
-              <div>
-                <label style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "6px" }}>
-                  Email Address
-                </label>
-                <input
-                  required
-                  type="email"
-                  value={formEmail}
-                  onChange={(e) => setFormEmail(e.target.value)}
-                  placeholder="e.g. cbedard@chicago.com"
-                  style={{
-                    width: "100%",
-                    background: "#13232e",
-                    border: "1px solid var(--line)",
-                    borderRadius: "6px",
-                    padding: "8px 12px",
-                    color: "var(--text)",
-                    fontSize: "13.5px",
-                  }}
-                />
-              </div>
-
-              <div
-                style={{
-                  background: "rgba(103, 232, 249, 0.08)",
-                  border: "1px solid rgba(103, 232, 249, 0.25)",
-                  borderRadius: "8px",
-                  padding: "12px 14px",
-                  fontSize: "12.5px",
-                  color: "var(--text)",
-                  lineHeight: "1.5",
-                }}
-              >
-                ✉️ <strong style={{ color: "var(--accent)" }}>Supabase SMTP Invite:</strong> No password needed. An invitation email with a secure link to set their own password will be sent automatically to this address.
-              </div>
-
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px" }}>
-                <div>
-                  <label style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "6px" }}>
-                    User Type / Role
-                  </label>
-                  <select
-                    value={formRole}
-                    onChange={(e) => handleRoleChange(e.target.value as PlatformUser["userType"])}
-                    style={{
-                      width: "100%",
-                      background: "#13232e",
-                      border: "1px solid var(--line)",
-                      borderRadius: "6px",
-                      padding: "8px 12px",
-                      color: "var(--text)",
-                      fontSize: "13px",
-                    }}
-                  >
-                    <option value="Super Admin">Super Admin</option>
-                    <option value="Regular Admin">Regular Admin</option>
-                    <option value="League Admin">League Admin</option>
-                    <option value="Team Manager">Team Manager</option>
-                    <option value="Referee">Referee</option>
-                    <option value="Timekeeper">Timekeeper</option>
-                    <option value="Player">Player</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "6px" }}>
-                    Assigned Scope {formRole === "League Admin" ? "(Select League)" : formRole === "Team Manager" || formRole === "Player" ? "(Select Team)" : ""}
-                  </label>
-                  {formRole === "Super Admin" || formRole === "Regular Admin" ? (
-                    <input
-                      type="text"
-                      value="Global Platform (All Leagues)"
-                      disabled
-                      style={{
-                        width: "100%",
-                        background: "#0d1a24",
-                        border: "1px solid var(--line)",
-                        borderRadius: "6px",
-                        padding: "8px 12px",
-                        color: "var(--muted)",
-                        fontSize: "13px",
-                        cursor: "not-allowed",
-                      }}
-                    />
-                  ) : formRole === "League Admin" ? (
-                    <select
-                      value={formScope}
-                      onChange={(e) => setFormScope(e.target.value)}
-                      style={{
-                        width: "100%",
-                        background: "#13232e",
-                        border: "1px solid var(--line)",
-                        borderRadius: "6px",
-                        padding: "8px 12px",
-                        color: "var(--text)",
-                        fontSize: "13px",
-                      }}
-                    >
-                      {leaguesList.map((lg) => (
-                        <option key={lg} value={lg}>
-                          {lg}
-                        </option>
-                      ))}
-                    </select>
-                  ) : formRole === "Team Manager" || formRole === "Player" ? (
-                    <select
-                      value={AVAILABLE_TEAMS.includes(formScope) ? formScope : AVAILABLE_TEAMS[0]}
-                      onChange={(e) => setFormScope(e.target.value)}
-                      style={{
-                        width: "100%",
-                        background: "#13232e",
-                        border: "1px solid var(--line)",
-                        borderRadius: "6px",
-                        padding: "8px 12px",
-                        color: "var(--text)",
-                        fontSize: "13px",
-                      }}
-                    >
-                      {AVAILABLE_TEAMS.map((tm) => (
-                        <option key={tm} value={tm}>
-                          {tm}
-                        </option>
-                      ))}
-                    </select>
-                  ) : formRole === "Timekeeper" ? (
-                    <select
-                      value={AVAILABLE_RINKS.includes(formScope) ? formScope : AVAILABLE_RINKS[0]}
-                      onChange={(e) => setFormScope(e.target.value)}
-                      style={{
-                        width: "100%",
-                        background: "#13232e",
-                        border: "1px solid var(--line)",
-                        borderRadius: "6px",
-                        padding: "8px 12px",
-                        color: "var(--text)",
-                        fontSize: "13px",
-                      }}
-                    >
-                      {AVAILABLE_RINKS.map((rk) => (
-                        <option key={rk} value={rk}>
-                          {rk}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <input
-                      type="text"
-                      value={formScope}
-                      onChange={(e) => setFormScope(e.target.value)}
-                      placeholder="e.g. Assigned Games or Global"
-                      style={{
-                        width: "100%",
-                        background: "#13232e",
-                        border: "1px solid var(--line)",
-                        borderRadius: "6px",
-                        padding: "8px 12px",
-                        color: "var(--text)",
-                        fontSize: "13px",
-                      }}
-                    />
-                  )}
-                </div>
-              </div>
-
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px" }}>
-                <div>
-                  <label style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "6px" }}>
-                    Waiver Status
-                  </label>
-                  <select
-                    value={formWaiver}
-                    onChange={(e) => setFormWaiver(e.target.value)}
-                    style={{
-                      width: "100%",
-                      background: "#13232e",
-                      border: "1px solid var(--line)",
-                      borderRadius: "6px",
-                      padding: "8px 12px",
-                      color: "var(--text)",
-                      fontSize: "13px",
-                    }}
-                  >
-                    <option value="Cleared & Signed">Cleared & Signed</option>
-                    <option value="Pending Signature">Pending Signature</option>
-                    <option value="Exempt">Exempt</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "6px" }}>
-                    Account Status
-                  </label>
-                  <select
-                    value={formStatus}
-                    onChange={(e) => setFormStatus(e.target.value as PlatformUser["status"])}
-                    style={{
-                      width: "100%",
-                      background: "#13232e",
-                      border: "1px solid var(--line)",
-                      borderRadius: "6px",
-                      padding: "8px 12px",
-                      color: "var(--text)",
-                      fontSize: "13px",
-                    }}
-                  >
-                    <option value="Active">Active</option>
-                    <option value="Pending">Pending</option>
-                    <option value="Suspended">Suspended</option>
-                  </select>
-                </div>
-              </div>
-
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "12px" }}>
-                <button
-                  type="button"
-                  onClick={() => setIsAddOpen(false)}
-                  className="button"
-                  style={{ fontSize: "13px" }}
-                >
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "6px" }}>
+                <button type="button" onClick={() => setIsInviteOpen(false)} className="button" style={{ fontSize: "13px" }}>
                   Cancel
                 </button>
-                <button type="submit" className="button primary" style={{ fontSize: "13px", fontWeight: 700 }}>
-                  Send Invitation Email
+                <button type="submit" disabled={busy} className="button primary" style={{ fontSize: "13px", fontWeight: 700 }}>
+                  {busy ? "Sending…" : "Send Invitation"}
                 </button>
               </div>
             </form>
@@ -764,15 +989,12 @@ export function AdminUsersManager() {
         </div>
       )}
 
-      {/* EDIT USER MODAL */}
+      {/* EDIT ACCESS MODAL */}
       {editingUser && (
         <div
           style={{
             position: "fixed",
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
+            inset: 0,
             background: "rgba(0,0,0,0.75)",
             backdropFilter: "blur(4px)",
             display: "flex",
@@ -787,33 +1009,33 @@ export function AdminUsersManager() {
               background: "#0d1b24",
               border: "1px solid var(--line)",
               borderRadius: "14px",
-              padding: "28px",
+              padding: "24px",
               width: "100%",
-              maxWidth: "520px",
+              maxWidth: "600px",
+              maxHeight: "90vh",
+              overflowY: "auto",
             }}
           >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
               <h3 style={{ margin: 0, fontSize: "18px", color: "var(--text)" }}>
-                Edit Role &amp; Permissions: {editingUser.name}
+                Edit access · {editingUser.email}
               </h3>
               <button
+                type="button"
                 onClick={() => setEditingUser(null)}
                 style={{ background: "none", border: "none", color: "var(--muted)", fontSize: "20px", cursor: "pointer" }}
               >
                 ✕
               </button>
             </div>
-
-            <form onSubmit={handleUpdateUser} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-              <div>
-                <label style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "6px" }}>
-                  Full Name
-                </label>
+            <form onSubmit={handleEditSubmit} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+              <label>
+                <span style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "4px" }}>Display Name</span>
                 <input
                   required
                   type="text"
-                  value={formName}
-                  onChange={(e) => setFormName(e.target.value)}
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
                   style={{
                     width: "100%",
                     background: "#13232e",
@@ -821,20 +1043,25 @@ export function AdminUsersManager() {
                     borderRadius: "6px",
                     padding: "8px 12px",
                     color: "var(--text)",
-                    fontSize: "13.5px",
+                    fontSize: "13px",
                   }}
                 />
-              </div>
+              </label>
 
               <div>
-                <label style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "6px" }}>
-                  Email Address
-                </label>
+                <span style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "6px" }}>
+                  Explicit Role Assignments
+                </span>
+                {renderGrantEditor(editGrants, setEditGrants)}
+              </div>
+
+              <label>
+                <span style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "4px" }}>Reason (for Access History)</span>
                 <input
-                  required
-                  type="email"
-                  value={formEmail}
-                  onChange={(e) => setFormEmail(e.target.value)}
+                  type="text"
+                  placeholder="Why is this access changing?"
+                  value={editReason}
+                  onChange={(e) => setEditReason(e.target.value)}
                   style={{
                     width: "100%",
                     background: "#13232e",
@@ -842,198 +1069,17 @@ export function AdminUsersManager() {
                     borderRadius: "6px",
                     padding: "8px 12px",
                     color: "var(--text)",
-                    fontSize: "13.5px",
+                    fontSize: "13px",
                   }}
                 />
-              </div>
+              </label>
 
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px" }}>
-                <div>
-                  <label style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "6px" }}>
-                    User Type / Role
-                  </label>
-                  <select
-                    value={formRole}
-                    onChange={(e) => handleRoleChange(e.target.value as PlatformUser["userType"])}
-                    style={{
-                      width: "100%",
-                      background: "#13232e",
-                      border: "1px solid var(--line)",
-                      borderRadius: "6px",
-                      padding: "8px 12px",
-                      color: "var(--text)",
-                      fontSize: "13px",
-                    }}
-                  >
-                    <option value="Super Admin">Super Admin</option>
-                    <option value="Regular Admin">Regular Admin</option>
-                    <option value="League Admin">League Admin</option>
-                    <option value="Team Manager">Team Manager</option>
-                    <option value="Referee">Referee</option>
-                    <option value="Timekeeper">Timekeeper</option>
-                    <option value="Player">Player</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "6px" }}>
-                    Assigned Scope {formRole === "League Admin" ? "(Select League)" : formRole === "Team Manager" || formRole === "Player" ? "(Select Team)" : ""}
-                  </label>
-                  {formRole === "Super Admin" || formRole === "Regular Admin" ? (
-                    <input
-                      type="text"
-                      value="Global Platform (All Leagues)"
-                      disabled
-                      style={{
-                        width: "100%",
-                        background: "#0d1a24",
-                        border: "1px solid var(--line)",
-                        borderRadius: "6px",
-                        padding: "8px 12px",
-                        color: "var(--muted)",
-                        fontSize: "13px",
-                        cursor: "not-allowed",
-                      }}
-                    />
-                  ) : formRole === "League Admin" ? (
-                    <select
-                      value={formScope}
-                      onChange={(e) => setFormScope(e.target.value)}
-                      style={{
-                        width: "100%",
-                        background: "#13232e",
-                        border: "1px solid var(--line)",
-                        borderRadius: "6px",
-                        padding: "8px 12px",
-                        color: "var(--text)",
-                        fontSize: "13px",
-                      }}
-                    >
-                      {leaguesList.map((lg) => (
-                        <option key={lg} value={lg}>
-                          {lg}
-                        </option>
-                      ))}
-                    </select>
-                  ) : formRole === "Team Manager" || formRole === "Player" ? (
-                    <select
-                      value={AVAILABLE_TEAMS.includes(formScope) ? formScope : AVAILABLE_TEAMS[0]}
-                      onChange={(e) => setFormScope(e.target.value)}
-                      style={{
-                        width: "100%",
-                        background: "#13232e",
-                        border: "1px solid var(--line)",
-                        borderRadius: "6px",
-                        padding: "8px 12px",
-                        color: "var(--text)",
-                        fontSize: "13px",
-                      }}
-                    >
-                      {AVAILABLE_TEAMS.map((tm) => (
-                        <option key={tm} value={tm}>
-                          {tm}
-                        </option>
-                      ))}
-                    </select>
-                  ) : formRole === "Timekeeper" ? (
-                    <select
-                      value={AVAILABLE_RINKS.includes(formScope) ? formScope : AVAILABLE_RINKS[0]}
-                      onChange={(e) => setFormScope(e.target.value)}
-                      style={{
-                        width: "100%",
-                        background: "#13232e",
-                        border: "1px solid var(--line)",
-                        borderRadius: "6px",
-                        padding: "8px 12px",
-                        color: "var(--text)",
-                        fontSize: "13px",
-                      }}
-                    >
-                      {AVAILABLE_RINKS.map((rk) => (
-                        <option key={rk} value={rk}>
-                          {rk}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <input
-                      type="text"
-                      value={formScope}
-                      onChange={(e) => setFormScope(e.target.value)}
-                      placeholder="e.g. Assigned Games or Global"
-                      style={{
-                        width: "100%",
-                        background: "#13232e",
-                        border: "1px solid var(--line)",
-                        borderRadius: "6px",
-                        padding: "8px 12px",
-                        color: "var(--text)",
-                        fontSize: "13px",
-                      }}
-                    />
-                  )}
-                </div>
-              </div>
-
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px" }}>
-                <div>
-                  <label style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "6px" }}>
-                    Waiver Status
-                  </label>
-                  <select
-                    value={formWaiver}
-                    onChange={(e) => setFormWaiver(e.target.value)}
-                    style={{
-                      width: "100%",
-                      background: "#13232e",
-                      border: "1px solid var(--line)",
-                      borderRadius: "6px",
-                      padding: "8px 12px",
-                      color: "var(--text)",
-                      fontSize: "13px",
-                    }}
-                  >
-                    <option value="Cleared & Signed">Cleared & Signed</option>
-                    <option value="Pending Signature">Pending Signature</option>
-                    <option value="Exempt">Exempt</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "6px" }}>
-                    Account Status
-                  </label>
-                  <select
-                    value={formStatus}
-                    onChange={(e) => setFormStatus(e.target.value as PlatformUser["status"])}
-                    style={{
-                      width: "100%",
-                      background: "#13232e",
-                      border: "1px solid var(--line)",
-                      borderRadius: "6px",
-                      padding: "8px 12px",
-                      color: "var(--text)",
-                      fontSize: "13px",
-                    }}
-                  >
-                    <option value="Active">Active</option>
-                    <option value="Pending">Pending</option>
-                    <option value="Suspended">Suspended</option>
-                  </select>
-                </div>
-              </div>
-
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "12px" }}>
-                <button
-                  type="button"
-                  onClick={() => setEditingUser(null)}
-                  className="button"
-                  style={{ fontSize: "13px" }}
-                >
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "6px" }}>
+                <button type="button" onClick={() => setEditingUser(null)} className="button" style={{ fontSize: "13px" }}>
                   Cancel
                 </button>
-                <button type="submit" className="button primary" style={{ fontSize: "13px", fontWeight: 700 }}>
-                  Save Changes
+                <button type="submit" disabled={busy} className="button primary" style={{ fontSize: "13px", fontWeight: 700 }}>
+                  {busy ? "Saving…" : "Save Access"}
                 </button>
               </div>
             </form>

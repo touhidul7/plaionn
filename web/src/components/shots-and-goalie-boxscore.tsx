@@ -282,7 +282,9 @@ export function ShotsAndGoalieBoxscore({
                     <td className="px-3 py-2.5 text-center text-rose-300">{g.goals_against}</td>
                     <td className="px-3 py-2.5 text-center font-bold text-emerald-300">{g.saves}</td>
                     <td className="px-3 py-2.5 text-center font-bold text-cyan-300">
-                      {g.save_percentage.toFixed(1)}%
+                      {g.shots_against > 0
+                        ? (g.saves / g.shots_against).toFixed(3).replace(/^0/, "")
+                        : "-"}
                     </td>
                     <td className="px-4 py-2.5 text-center font-sans">
                       <span

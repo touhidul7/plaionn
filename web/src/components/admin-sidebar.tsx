@@ -144,7 +144,7 @@ export function AdminSidebar({
                 onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
               >
                 <span>👥</span>
-                <span>Platform Users</span>
+                <span>Users &amp; Access</span>
               </a>
             )}
 

@@ -46,7 +46,7 @@ export function PublicFooter({ leagueName }: { leagueName: string }) {
                 border: "1px solid var(--line)",
                 transition: "all 0.2s ease",
               }}
-              title="League Commissioner, Referee & Scorekeeper Login"
+              title="League Commissioner, Referee & Timekeeper Login"
             >
               🔒 Admin Login
             </Link>

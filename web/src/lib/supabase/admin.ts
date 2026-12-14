@@ -2,7 +2,10 @@ import "server-only";
 import { createClient } from "@supabase/supabase-js";
 import { createSupabaseServerClient } from "./server";
 import { getSupabaseConfig } from "./config";
-import { resolveAdminPermissions } from "@/lib/admin-permissions";
+import {
+  resolveAdminPermissions,
+  type UserRoleGrant,
+} from "@/lib/admin-permissions";
 
 export function createServiceClient() {
   const key =
@@ -25,31 +28,52 @@ export async function getAdminAccess() {
 
   const userEmail = (user.email || "").toLowerCase().trim();
   const metadataRole = (user.user_metadata?.role || "").toLowerCase().trim();
+  const isDeactivated =
+    Boolean(user.user_metadata?.deactivated) ||
+    Boolean((user as unknown as { banned_until?: string | null }).banned_until && Date.parse((user as unknown as { banned_until?: string }).banned_until || "") > Date.now());
+
+  const grants: UserRoleGrant[] = Array.isArray(user.user_metadata?.grants)
+    ? (user.user_metadata.grants as UserRoleGrant[])
+    : [];
+
   const isExplicitSuperAdmin =
-    userEmail === "admin@plaionn.com" ||
-    userEmail === "shadhin@plaionn.com" ||
-    userEmail === "touhiduliet@gmail.com" ||
-    metadataRole === "super admin" ||
-    metadataRole === "super_admin";
+    !isDeactivated &&
+    (userEmail === "admin@plaionn.com" ||
+      userEmail === "shadhin@plaionn.com" ||
+      userEmail === "touhiduliet@gmail.com" ||
+      metadataRole === "super admin" ||
+      metadataRole === "super_admin" ||
+      metadataRole === "platform super admin");
 
   const isSuper = isExplicitSuperAdmin && metadataRole !== "league admin" && metadataRole !== "player";
 
   let memberships: { league_id: string; role: string }[] = [];
-  try {
-    const { data } = await supabase
-      .from("league_memberships")
-      .select("league_id,role")
-      .eq("user_id", user.id);
-    if (data) memberships = data;
-  } catch {
-    // Graceful fallback
+  if (!isDeactivated) {
+    try {
+      const db = createServiceClient();
+      const { data } = await db
+        .from("league_memberships")
+        .select("league_id,role")
+        .eq("user_id", user.id);
+      if (data) memberships = data;
+    } catch {
+      try {
+        const { data } = await supabase
+          .from("league_memberships")
+          .select("league_id,role")
+          .eq("user_id", user.id);
+        if (data) memberships = data;
+      } catch {
+        // Graceful fallback
+      }
+    }
   }
 
   const platformRole = isSuper ? "super_admin" : null;
   return {
     user,
     supabase,
-    ...resolveAdminPermissions(user.id, platformRole, memberships),
+    ...resolveAdminPermissions(user.id, platformRole, memberships, grants, isDeactivated),
   };
 }
 
@@ -76,12 +100,27 @@ export async function listAdminLeagues(access: Awaited<ReturnType<typeof getAdmi
       filteredLeagues = leagues.filter((l) => access.leagueIds.has(l.id));
     }
 
-    const { data: seasons } = await db.from("seasons").select("league_id,name");
-    const { data: teams } = await db.from("teams").select("league_id,id");
-    const { data: memberships } = await db
-      .from("league_memberships")
-      .select("league_id,user_id,role")
-      .eq("role", "commissioner");
+    const [{ data: seasons }, { data: entries }, { data: teams }, { data: memberships }, { data: metaRows }] =
+      await Promise.all([
+        db.from("seasons").select("id,league_id,name").order("created_at", { ascending: false }),
+        db.from("team_entries").select("id,league_id,season_id"),
+        db.from("teams").select("league_id,id"),
+        db.from("league_memberships").select("league_id,user_id,role").eq("role", "commissioner"),
+        db
+          .from("league_announcements")
+          .select("league_id,message")
+          .eq("title", "__LEAGUE_META__"),
+      ]);
+
+    const metaByLeague = new Map<
+      string,
+      { primaryDomain?: string; status?: string; operatorType?: string }
+    >();
+    for (const row of metaRows || []) {
+      try {
+        metaByLeague.set(row.league_id, JSON.parse(row.message));
+      } catch {}
+    }
 
     let userMap = new Map<string, string>();
     try {
@@ -96,9 +135,17 @@ export async function listAdminLeagues(access: Awaited<ReturnType<typeof getAdmi
         .toLowerCase()
         .replace(/[^a-z0-9]/g, "")
         .slice(0, 10);
-      const domain = `${slug || "league"}.plaionn.brittosoft.online`;
-      const season = seasons?.find((s) => s.league_id === lg.id)?.name || "Winter 2026";
-      const teamCount = teams?.filter((t) => t.league_id === lg.id).length || 0;
+      const fallbackSubdomain = `${slug || "league"}.plaionn.brittosoft.online`;
+      const meta = metaByLeague.get(lg.id) || {};
+      const domain = meta.primaryDomain || fallbackSubdomain;
+      const currentSeason = seasons?.find((s) => s.league_id === lg.id);
+      const season = currentSeason?.name || "Winter 2026";
+      const seasonEntries = currentSeason
+        ? (entries || []).filter((e) => e.league_id === lg.id && e.season_id === currentSeason.id)
+        : (entries || []).filter((e) => e.league_id === lg.id);
+      const totalLeagueTeams = (teams || []).filter((t) => t.league_id === lg.id).length;
+      const teamCount = seasonEntries.length > 0 ? seasonEntries.length : totalLeagueTeams;
+      const excludedTeamsCount = Math.max(0, totalLeagueTeams - seasonEntries.length);
       const commUserId = memberships?.find((m) => m.league_id === lg.id)?.user_id;
       const commissioner = (commUserId ? userMap.get(commUserId) : null) || "commissioner";
 
@@ -106,10 +153,13 @@ export async function listAdminLeagues(access: Awaited<ReturnType<typeof getAdmi
         id: lg.id,
         name: lg.name,
         domain,
+        fallbackSubdomain,
         season,
         commissioner,
-        status: "Active",
+        status: meta.status || (lg.name.toLowerCase().includes("demo") ? "Demo" : "Active"),
+        operatorType: meta.operatorType || "Internal",
         teams: teamCount,
+        excludedTeamsCount,
       };
     });
   } catch {

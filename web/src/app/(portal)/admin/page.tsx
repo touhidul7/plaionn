@@ -19,7 +19,7 @@ export default async function AdminManagementPage() {
       color: "#ef4444",
     },
     {
-      role: "Regular Admin",
+      role: "League Admin",
       scope: "Global Platform",
       permissions: "Manage all leagues, view platform KPIs, onboard leagues, manage user roles, view financial reports.",
       color: "#f59e0b",

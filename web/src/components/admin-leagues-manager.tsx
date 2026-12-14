@@ -7,10 +7,13 @@ export interface LeagueItem {
   id: string;
   name: string;
   domain: string;
+  fallbackSubdomain?: string;
   subdomain?: string;
   status: string;
+  operatorType?: string;
   season: string;
   teams: number;
+  excludedTeamsCount?: number;
   commissioner: string;
   isCustom?: boolean;
 }
@@ -30,6 +33,9 @@ export function AdminLeaguesManager({
   const [leagues, setLeagues] = useState<LeagueItem[]>(initialLeagues);
   const [showModal, setShowModal] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("All");
+  const [operatorFilter, setOperatorFilter] = useState("All");
 
   // Form fields
   const [name, setName] = useState("");
@@ -164,11 +170,21 @@ export function AdminLeaguesManager({
       )}
 
       {/* Header and Action */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "18px", flexWrap: "wrap", gap: "12px" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px", flexWrap: "wrap", gap: "12px" }}>
         <div>
-          <h2 style={{ margin: 0, fontSize: "18px" }}>League Management &amp; Custom Domains</h2>
-          <p style={{ margin: "4px 0 0", fontSize: "13px", color: "var(--muted)" }}>
-            Each league operates as an independent branded public website with unique domain and subdomain routing.
+          <h2 style={{ margin: 0, fontSize: "18px" }}>Leagues &amp; Domains</h2>
+          <p style={{ margin: "4px 0 0", fontSize: "12.5px", color: "var(--muted)" }}>
+            Live totals (excluding Demo):{" "}
+            <strong style={{ color: "var(--text)" }}>
+              {leagues.filter((l) => l.status !== "Demo" && l.status !== "Archived").length}
+            </strong>{" "}
+            live leagues ·{" "}
+            <strong style={{ color: "var(--text)" }}>
+              {leagues
+                .filter((l) => l.status !== "Demo" && l.status !== "Archived")
+                .reduce((acc, l) => acc + (l.teams || 0), 0)}
+            </strong>{" "}
+            registered teams
           </p>
         </div>
         {!isLeagueAdminOnly && (
@@ -183,81 +199,168 @@ export function AdminLeaguesManager({
         )}
       </div>
 
+      {/* Search & Filters */}
+      <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", marginBottom: "16px", alignItems: "center" }}>
+        <input
+          type="text"
+          placeholder="Search leagues or domains..."
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          style={{
+            flex: "1 1 220px",
+            background: "#081017",
+            border: "1px solid var(--line)",
+            borderRadius: "6px",
+            padding: "6px 12px",
+            color: "var(--text)",
+            fontSize: "12.5px",
+          }}
+        />
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          style={{
+            background: "#081017",
+            border: "1px solid var(--line)",
+            borderRadius: "6px",
+            padding: "6px 10px",
+            color: "var(--text)",
+            fontSize: "12.5px",
+          }}
+        >
+          <option value="All">All Statuses</option>
+          <option value="Draft">Draft</option>
+          <option value="Active">Active</option>
+          <option value="Inactive">Inactive</option>
+          <option value="Archived">Archived</option>
+          <option value="Demo">Demo</option>
+        </select>
+        <select
+          value={operatorFilter}
+          onChange={(e) => setOperatorFilter(e.target.value)}
+          style={{
+            background: "#081017",
+            border: "1px solid var(--line)",
+            borderRadius: "6px",
+            padding: "6px 10px",
+            color: "var(--text)",
+            fontSize: "12.5px",
+          }}
+        >
+          <option value="All">All Operators</option>
+          <option value="Internal">Internal</option>
+          <option value="External">External</option>
+        </select>
+      </div>
+
       {/* Leagues Table */}
       <div style={{ overflowX: "auto" }}>
         <table className="table" style={{ width: "100%", margin: 0 }}>
           <thead>
             <tr>
-              <th style={{ minWidth: "240px" }}>League Name</th>
-              <th>Live Domain</th>
+              <th style={{ minWidth: "220px" }}>League Name</th>
+              <th>Primary domain</th>
               <th>Current Season</th>
-              <th>Active Teams</th>
-              <th>Commissioner</th>
+              <th>Registered teams · selected season</th>
+              <th>Operator</th>
               <th>Status</th>
               <th style={{ textAlign: "right" }}>Actions</th>
             </tr>
           </thead>
           <tbody>
-            {leagues.map((lg) => (
+            {leagues
+              .filter((lg) => {
+                const q = searchQuery.trim().toLowerCase();
+                const matchesQ =
+                  !q ||
+                  lg.name.toLowerCase().includes(q) ||
+                  lg.domain.toLowerCase().includes(q);
+                const matchesStatus = statusFilter === "All" || lg.status === statusFilter;
+                const matchesOp =
+                  operatorFilter === "All" || (lg.operatorType || "Internal") === operatorFilter;
+                return matchesQ && matchesStatus && matchesOp;
+              })
+              .map((lg) => (
               <tr key={lg.id}>
                 <td style={{ fontWeight: 800 }}>
-                  <Link
-                    href={`/admin/league/${lg.id}`}
-                    style={{
-                      color: "var(--text)",
-                      textDecoration: "none",
-                      fontSize: "14px",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "6px",
-                    }}
-                    title={`Manage ${lg.name} Backend`}
-                  >
-                    <span style={{ color: "var(--lime)" }}>{lg.name}</span>
-                    <span style={{ fontSize: "11px", color: "var(--muted)" }}>→</span>
-                  </Link>
-                  {lg.isCustom && (
-                    <span
-                      className="badge"
-                      style={{
-                        marginLeft: "8px",
-                        fontSize: "9.5px",
-                        background: "rgba(168, 85, 247, 0.2)",
-                        color: "#c084fc",
-                      }}
-                    >
-                      CUSTOM REAL
+                  <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+                    <span style={{ color: "var(--text)", fontSize: "14px" }}>{lg.name}</span>
+                    <span style={{ fontSize: "11px", color: "var(--muted)", fontWeight: 400 }}>
+                      ID: {lg.id.slice(0, 8)} · {lg.commissioner}
                     </span>
-                  )}
+                  </div>
                 </td>
                 <td>
-                  <a
-                    href={lg.domain ? `https://${lg.domain}` : `/api/switch-league?league=${lg.id}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    style={{
-                      textDecoration: "none",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "6px",
-                    }}
-                  >
-                    <code style={{ background: "rgba(103, 232, 249, 0.1)", border: "1px solid rgba(103, 232, 249, 0.25)", padding: "3px 8px", borderRadius: "4px", color: "#67e8f9", fontSize: "12px" }}>
-                      {lg.domain || "Not configured"}
-                    </code>
-                    <span style={{ color: "#67e8f9", fontSize: "11px" }}>↗</span>
-                  </a>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
+                    <a
+                      href={lg.domain ? `https://${lg.domain}` : `/api/switch-league?league=${lg.id}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      style={{ textDecoration: "none", display: "inline-flex", alignItems: "center", gap: "6px" }}
+                    >
+                      <code style={{ background: "rgba(103, 232, 249, 0.1)", border: "1px solid rgba(103, 232, 249, 0.25)", padding: "2px 7px", borderRadius: "4px", color: "#67e8f9", fontSize: "12px" }}>
+                        {lg.domain || "Not configured"}
+                      </code>
+                      <span style={{ color: "#67e8f9", fontSize: "11px" }}>↗</span>
+                    </a>
+                    {lg.fallbackSubdomain && lg.fallbackSubdomain !== lg.domain && (
+                      <span style={{ fontSize: "11px", color: "var(--muted)" }}>
+                        Fallback: {lg.fallbackSubdomain}
+                      </span>
+                    )}
+                  </div>
                 </td>
                 <td>{lg.season}</td>
-                <td style={{ fontWeight: 700 }}>{lg.teams} teams</td>
-                <td style={{ fontSize: "12.5px", color: "var(--muted)" }}>{lg.commissioner}</td>
                 <td>
-                  <span className="badge" style={{ background: "rgba(16, 185, 129, 0.2)", color: "#10b981", fontSize: "10px" }}>
+                  <div style={{ display: "flex", flexDirection: "column" }}>
+                    <span style={{ fontWeight: 700 }}>{lg.teams} teams</span>
+                    {Boolean(lg.excludedTeamsCount && lg.excludedTeamsCount > 0) && (
+                      <span style={{ fontSize: "11px", color: "var(--muted)" }}>
+                        +{lg.excludedTeamsCount} excluded (other seasons)
+                      </span>
+                    )}
+                  </div>
+                </td>
+                <td>
+                  <span className="badge" style={{ fontSize: "10.5px", background: "rgba(255,255,255,0.06)", color: "var(--text)" }}>
+                    {lg.operatorType || "Internal"}
+                  </span>
+                </td>
+                <td>
+                  <span
+                    className="badge"
+                    style={{
+                      background:
+                        lg.status === "Active"
+                          ? "rgba(16, 185, 129, 0.2)"
+                          : lg.status === "Demo"
+                            ? "rgba(168, 85, 247, 0.2)"
+                            : lg.status === "Archived"
+                              ? "rgba(148, 163, 184, 0.2)"
+                              : "rgba(245, 158, 11, 0.2)",
+                      color:
+                        lg.status === "Active"
+                          ? "#10b981"
+                          : lg.status === "Demo"
+                            ? "#c084fc"
+                            : lg.status === "Archived"
+                              ? "var(--muted)"
+                              : "#f59e0b",
+                      fontSize: "10px",
+                    }}
+                  >
                     {lg.status}
                   </span>
                 </td>
                 <td style={{ textAlign: "right" }}>
-                  <div style={{ display: "flex", gap: "6px", justifyContent: "flex-end", alignItems: "center" }}>
+                  <div style={{ display: "flex", gap: "6px", justifyContent: "flex-end", alignItems: "center", flexWrap: "wrap" }}>
+                    <Link
+                      href={`/admin/league/${lg.id}`}
+                      className="button button-sm primary"
+                      style={{ fontSize: "11px", padding: "4px 10px", fontWeight: 700 }}
+                    >
+                      Manage League
+                    </Link>
                     <a
                       href={`/api/switch-league?league=${lg.id}&redirect=/`}
                       target="_blank"
@@ -269,22 +372,70 @@ export function AdminLeaguesManager({
                       Public ↗
                     </a>
                     {!isLeagueAdminOnly && (
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteLeague(lg)}
-                        className="button button-sm"
-                        style={{
-                          fontSize: "11px",
-                          padding: "4px 8px",
-                          background: "rgba(239, 68, 68, 0.15)",
-                          color: "#f87171",
-                          border: "1px solid rgba(239, 68, 68, 0.3)",
-                          cursor: "pointer",
-                        }}
-                        title={`Delete ${lg.name}`}
-                      >
-                        Delete
-                      </button>
+                      <>
+                        {lg.status !== "Archived" && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (!confirm(`Archive "${lg.name}"? Type OK to confirm archiving ${lg.name}.`)) return;
+                              const res = await fetch("/api/admin/leagues", {
+                                method: "PUT",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({ id: lg.id, status: "Archived" }),
+                              });
+                              if (res.ok) {
+                                setLeagues((prev) => prev.map((x) => (x.id === lg.id ? { ...x, status: "Archived" } : x)));
+                                setToast(`Archived ${lg.name}.`);
+                              }
+                            }}
+                            className="button button-sm button-outline"
+                            style={{ fontSize: "11px", padding: "4px 8px" }}
+                          >
+                            Archive
+                          </button>
+                        )}
+                        <details style={{ position: "relative" }}>
+                          <summary
+                            className="button button-sm button-outline"
+                            style={{ fontSize: "11px", padding: "4px 8px", listStyle: "none", cursor: "pointer" }}
+                          >
+                            More ▾
+                          </summary>
+                          <div
+                            style={{
+                              position: "absolute",
+                              right: 0,
+                              top: "100%",
+                              marginTop: "4px",
+                              background: "#0c1822",
+                              border: "1px solid var(--line)",
+                              borderRadius: "8px",
+                              padding: "6px",
+                              zIndex: 30,
+                              minWidth: "140px",
+                              display: "flex",
+                              flexDirection: "column",
+                              gap: "4px",
+                            }}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteLeague(lg)}
+                              className="button button-sm"
+                              style={{
+                                fontSize: "11px",
+                                padding: "4px 8px",
+                                background: "rgba(239, 68, 68, 0.15)",
+                                color: "#f87171",
+                                border: "1px solid rgba(239, 68, 68, 0.3)",
+                                cursor: "pointer",
+                              }}
+                            >
+                              Delete permanently
+                            </button>
+                          </div>
+                        </details>
+                      </>
                     )}
                   </div>
                 </td>
