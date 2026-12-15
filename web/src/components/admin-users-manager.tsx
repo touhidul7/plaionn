@@ -793,6 +793,7 @@ export function AdminUsersManager({
 
                         {openMenuUserId === usr.id && (
                           <div
+                            className="row-action-menu"
                             style={{
                               position: "absolute",
                               right: 0,
@@ -800,13 +801,13 @@ export function AdminUsersManager({
                               background: "#0c1822",
                               border: "1px solid #1e3347",
                               borderRadius: "10px",
-                              padding: "6px",
+                              padding: "8px",
                               zIndex: 60,
-                              minWidth: "185px",
+                              minWidth: "195px",
                               boxShadow: "0 12px 30px rgba(0, 0, 0, 0.65)",
                               display: "flex",
                               flexDirection: "column",
-                              gap: "4px",
+                              gap: "6px",
                               textAlign: "left",
                             }}
                           >
@@ -867,12 +868,12 @@ export function AdminUsersManager({
                             ) : (
                               <button
                                 type="button"
+                                className="danger-item"
                                 disabled={busy}
                                 onClick={() => {
                                   setOpenMenuUserId(null);
                                   runRowAction(usr, "deactivate_account");
                                 }}
-                                style={{ width: "100%", textAlign: "left", background: "rgba(239, 68, 68, 0.12)", border: "1px solid rgba(239, 68, 68, 0.25)", padding: "8px 10px", borderRadius: "6px", fontSize: "12px", fontWeight: 600, color: "#f87171", cursor: "pointer" }}
                               >
                                 Deactivate account
                               </button>

@@ -2242,3 +2242,36 @@ nextjs-portal {
     display: none;
   }
 }
+
+.row-action-menu a,
+.row-action-menu button {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  width: 100% !important;
+  text-align: left !important;
+  padding: 8px 12px !important;
+  border-radius: 7px !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  background: rgba(255, 255, 255, 0.04) !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  min-height: 36px !important;
+  text-decoration: none !important;
+  cursor: pointer;
+}
+
+.row-action-menu a:hover,
+.row-action-menu button:hover {
+  background: rgba(255, 255, 255, 0.09) !important;
+}
+
+.row-action-menu button.danger-item {
+  background: rgba(239, 68, 68, 0.12) !important;
+  border-color: rgba(239, 68, 68, 0.3) !important;
+  color: #f87171 !important;
+}
+
+.row-action-menu button.danger-item:hover {
+  background: rgba(239, 68, 68, 0.22) !important;
+}
