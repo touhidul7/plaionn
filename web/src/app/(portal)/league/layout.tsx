@@ -23,6 +23,7 @@ export default async function LeagueAdminLayout({
 
   return (
     <div
+      className="league-portal-shell"
       style={{
         display: "grid",
         gridTemplateColumns: "250px 1fr",
@@ -33,6 +34,7 @@ export default async function LeagueAdminLayout({
     >
       {/* Instantly-Style Sticky Left Sidebar */}
       <aside
+        className="league-portal-aside"
         style={{
           background: "#091219",
           borderRight: "1px solid #162634",
