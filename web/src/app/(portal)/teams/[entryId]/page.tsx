@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
+import { MyTeamButton } from "@/components/my-team-button";
 import { getLeagueContext } from "@/lib/supabase/session";
 import { getAdminAccess, createServiceClient } from "@/lib/supabase/admin";
 import { PlayerForm, RosterForm, EligibilityCard } from "@/components/roster-forms";
@@ -323,7 +324,8 @@ export default async function TeamRosterPage({
             {finalRoster.length} Players
           </p>
         </div>
-        <div style={{ display: "flex", gap: "10px" }}>
+        <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+          <MyTeamButton entryId={entryId} teamName={teamName} />
           {canManage && (
             <Link className="button" href={`/admin/league/${realLeagueId}?tab=teams`}>
               League Console

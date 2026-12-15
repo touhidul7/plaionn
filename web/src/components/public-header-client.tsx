@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 
 export interface TickerGameItem {
   id: string;
@@ -33,6 +33,26 @@ export function PublicHeaderClient({
   const pathname = usePathname();
   const scrollRef = useRef<HTMLDivElement>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [myTeam, setMyTeam] = useState<{ entryId: string; teamName: string } | null>(null);
+
+  useEffect(() => {
+    const syncMyTeam = () => {
+      try {
+        const raw = localStorage.getItem("plaionn_my_teams");
+        const list = raw ? JSON.parse(raw) : [];
+        setMyTeam(Array.isArray(list) && list[0] ? list[0] : null);
+      } catch {
+        setMyTeam(null);
+      }
+    };
+    syncMyTeam();
+    window.addEventListener("plaionn-my-team-changed", syncMyTeam);
+    window.addEventListener("storage", syncMyTeam);
+    return () => {
+      window.removeEventListener("plaionn-my-team-changed", syncMyTeam);
+      window.removeEventListener("storage", syncMyTeam);
+    };
+  }, []);
 
   // If on admin or commissioner management back-office route, completely omit public website header
   if (pathname.startsWith("/admin") || pathname.startsWith("/league")) {
@@ -320,7 +340,17 @@ export function PublicHeaderClient({
           </ul>
 
           {/* Right side actions */}
-          <div className="plaionn-nav-right">
+          <div className="plaionn-nav-right" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            {myTeam && (
+              <Link
+                href={`/teams/${myTeam.entryId}`}
+                className="button button-sm button-outline"
+                style={{ fontSize: "12px", padding: "6px 12px", borderColor: "var(--lime)", color: "var(--lime)" }}
+                title={`Go to ${myTeam.teamName}`}
+              >
+                ★ {myTeam.teamName}
+              </Link>
+            )}
             {user ? (
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                 <Link

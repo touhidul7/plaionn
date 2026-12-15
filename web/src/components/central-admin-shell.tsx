@@ -43,6 +43,7 @@ export function CentralAdminShell({
   };
 
   const navTabs = [
+    ...(!isLeagueAdminOnly ? [{ key: "organizations", label: "Organizations", icon: "🏢" }] : []),
     { key: "leagues", label: isLeagueAdminOnly ? "My League" : "Leagues & Domains", icon: "🏆", badge: initialLeagues.length },
     ...(showUserSettings ? [{ key: "users", label: "Users & Access", icon: "👥" }] : []),
     { key: "settings", label: "Admin Settings", icon: "⚙️" },
@@ -243,6 +244,72 @@ export function CentralAdminShell({
 
       {/* 3. Main Content Body: Standardized Full-Width Layout */}
       <main style={{ padding: "24px 48px", maxWidth: "1360px", margin: "0 auto" }}>
+        {/* Tab 0: Organizations Portfolio Dashboard */}
+        {activeTab === "organizations" && !isLeagueAdminOnly && (
+          <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+            <div style={{ background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", padding: "24px" }}>
+              <h2 style={{ margin: "0 0 6px", fontSize: "18px" }}>Organizations &amp; Portfolio Overview</h2>
+              <p style={{ margin: "0 0 18px", fontSize: "13px", color: "var(--muted)" }}>
+                Consolidated multi-league portfolio metrics grouped by operator across the platform.
+              </p>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "12px", marginBottom: "20px" }}>
+                <button
+                  type="button"
+                  onClick={() => setTab("leagues")}
+                  style={{ textAlign: "left", cursor: "pointer", background: "#081017", border: "1px solid #162634", borderRadius: "10px", padding: "14px" }}
+                >
+                  <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>Live Leagues</span>
+                  <div style={{ fontSize: "24px", fontWeight: 900, color: "#c7f450", marginTop: "4px" }}>
+                    {initialLeagues.filter((l) => l.status !== "Demo" && l.status !== "Archived").length}
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab("leagues")}
+                  style={{ textAlign: "left", cursor: "pointer", background: "#081017", border: "1px solid #162634", borderRadius: "10px", padding: "14px" }}
+                >
+                  <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>Registered Teams</span>
+                  <div style={{ fontSize: "24px", fontWeight: 900, color: "#f0f4f8", marginTop: "4px" }}>
+                    {initialLeagues.filter((l) => l.status !== "Demo" && l.status !== "Archived").reduce((s, l) => s + (l.teams || 0), 0)}
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab("users")}
+                  style={{ textAlign: "left", cursor: "pointer", background: "#081017", border: "1px solid #162634", borderRadius: "10px", padding: "14px" }}
+                >
+                  <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>Demo / Sandbox Leagues</span>
+                  <div style={{ fontSize: "24px", fontWeight: 900, color: "#c084fc", marginTop: "4px" }}>
+                    {initialLeagues.filter((l) => l.status === "Demo").length}
+                  </div>
+                </button>
+              </div>
+              <table className="table" style={{ width: "100%", margin: 0, fontSize: "12.5px" }}>
+                <thead>
+                  <tr>
+                    <th>League</th>
+                    <th>Primary Domain</th>
+                    <th>Season</th>
+                    <th>Teams</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {initialLeagues.map((lg) => (
+                    <tr key={lg.id}>
+                      <td style={{ fontWeight: 700 }}>{lg.name}</td>
+                      <td><code>{lg.domain}</code></td>
+                      <td>{lg.season}</td>
+                      <td>{lg.teams}</td>
+                      <td>{lg.status}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
         {/* Tab 1: Leagues & Domains */}
         {activeTab === "leagues" && (
           <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>

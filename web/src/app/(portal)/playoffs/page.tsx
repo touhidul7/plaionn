@@ -121,9 +121,39 @@ export default async function PlayoffsPage({
       ) : (
         <section className="panel empty">
           <h2>No divisions in this season.</h2>
-          <p>Add divisions in League HQ to generate playoff tournament brackets.</p>
+          <p>Add divisions in League Dashboard to generate playoff brackets.</p>
         </section>
       )}
+
+      {/* League Records & Championship History */}
+      <section className="panel" style={{ marginTop: "24px" }}>
+        <div className="section-heading" style={{ margin: "0 0 12px" }}>
+          <h2 style={{ margin: 0 }}>League Records &amp; History</h2>
+          <Link href="/leaders" className="text-link" style={{ fontSize: "12.5px" }}>
+            All-Time Leaders →
+          </Link>
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "12px" }}>
+          <div style={{ padding: "14px", background: "#081017", borderRadius: "10px", border: "1px solid var(--line)" }}>
+            <span style={{ fontSize: "11px", color: "var(--muted)" }}>Seasons Archived</span>
+            <div style={{ fontSize: "20px", fontWeight: 800, color: "var(--lime)", marginTop: "4px" }}>
+              {data.seasons.length}
+            </div>
+          </div>
+          <div style={{ padding: "14px", background: "#081017", borderRadius: "10px", border: "1px solid var(--line)" }}>
+            <span style={{ fontSize: "11px", color: "var(--muted)" }}>Championship Series</span>
+            <div style={{ fontSize: "14px", fontWeight: 700, color: "var(--text)", marginTop: "6px" }}>
+              {selectedSeason.name} · {selectedDivision?.name || "All Divisions"}
+            </div>
+          </div>
+          <div style={{ padding: "14px", background: "#081017", borderRadius: "10px", border: "1px solid var(--line)" }}>
+            <span style={{ fontSize: "11px", color: "var(--muted)" }}>Hall of Fame &amp; Awards</span>
+            <div style={{ fontSize: "13px", color: "var(--muted)", marginTop: "6px" }}>
+              Past champions, single-season records, and award winners update upon final series completion.
+            </div>
+          </div>
+        </div>
+      </section>
     </main>
   );
 }

@@ -83,6 +83,12 @@ export default async function AnnouncementsPage() {
             Reach league commissioners and officials through your team manager or account portal.
           </p>
         </div>
+        <div id="sponsors">
+          <h3 style={{ margin: "0 0 6px", fontSize: "15px" }}>Sponsors &amp; Partners</h3>
+          <p style={{ margin: 0, fontSize: "12.5px", color: "var(--muted)" }}>
+            League and team sponsorships, arena partners, and presenting sponsor placements are managed in League Dashboard.
+          </p>
+        </div>
       </section>
     </main>
   );

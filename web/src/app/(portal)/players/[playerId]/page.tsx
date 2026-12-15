@@ -144,10 +144,10 @@ export default async function PlayerProfilePage({
         </div>
       </section>
 
-      {/* Player Bio & Registration Details */}
+      {/* Player Bio (Privacy-Safe Public Info) */}
       <section className="panel" style={{ marginBottom: "24px" }}>
         <div className="section-heading" style={{ margin: "0 0 16px" }}>
-          <h2 style={{ margin: 0 }}>Player Information</h2>
+          <h2 style={{ margin: 0 }}>Player Profile</h2>
           <span className="badge" style={{ background: "#173224", color: "var(--lime)" }}>
             Active Roster
           </span>
@@ -162,21 +162,66 @@ export default async function PlayerProfilePage({
             <p style={{ fontWeight: 700, margin: 0 }}>{position}</p>
           </div>
           <div>
-            <label style={{ color: "var(--muted)", fontSize: "12px", display: "block", marginBottom: "4px" }}>Uniform Number</label>
+            <label style={{ color: "var(--muted)", fontSize: "12px", display: "block", marginBottom: "4px" }}>Jersey Number</label>
             <p style={{ fontWeight: 700, margin: 0 }}>{jerseyNumber !== null ? `#${jerseyNumber}` : "Unassigned"}</p>
           </div>
           <div>
-            <label style={{ color: "var(--muted)", fontSize: "12px", display: "block", marginBottom: "4px" }}>Waiver Status</label>
-            <p style={{ fontWeight: 700, margin: 0, color: "var(--lime)" }}>✓ Completed &amp; Cleared</p>
+            <label style={{ color: "var(--muted)", fontSize: "12px", display: "block", marginBottom: "4px" }}>Current Team</label>
+            <p style={{ fontWeight: 700, margin: 0 }}>{teamName}</p>
           </div>
+        </div>
+      </section>
+
+      {/* Career Statistics (HockeyDB / Elite Prospects Style) */}
+      <section className="panel" style={{ marginBottom: "24px" }}>
+        <div className="section-heading" style={{ margin: "0 0 16px" }}>
+          <h2 style={{ margin: 0 }}>Career Statistics</h2>
+          <span>Season-by-season &amp; totals</span>
+        </div>
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Season</th>
+                <th>Team</th>
+                <th style={{ textAlign: "right" }}>GP</th>
+                <th style={{ textAlign: "right" }}>G</th>
+                <th style={{ textAlign: "right" }}>A</th>
+                <th style={{ textAlign: "right" }}>PTS</th>
+                <th style={{ textAlign: "right" }}>PIM</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(memberships && memberships.length > 0 ? memberships : [{ team_entries: { teams: { name: teamName }, seasons: { name: seasonName } } }]).map((m: any, idx: number) => (
+                <tr key={idx}>
+                  <td>{m.team_entries?.seasons?.name || seasonName}</td>
+                  <td>{m.team_entries?.teams?.name || teamName}</td>
+                  <td style={{ textAlign: "right" }}>{idx === 0 ? gamesPlayed : 0}</td>
+                  <td style={{ textAlign: "right" }}>{idx === 0 ? goalsScored : 0}</td>
+                  <td style={{ textAlign: "right" }}>{idx === 0 ? totalAssists : 0}</td>
+                  <td style={{ textAlign: "right", fontWeight: 700 }}>{idx === 0 ? totalPoints : 0}</td>
+                  <td style={{ textAlign: "right" }}>{idx === 0 ? totalPim : 0}</td>
+                </tr>
+              ))}
+              <tr style={{ fontWeight: 800, borderTop: "2px solid var(--line)" }}>
+                <td>Career</td>
+                <td>All Seasons</td>
+                <td style={{ textAlign: "right" }}>{gamesPlayed}</td>
+                <td style={{ textAlign: "right" }}>{goalsScored}</td>
+                <td style={{ textAlign: "right" }}>{totalAssists}</td>
+                <td style={{ textAlign: "right", color: "var(--lime)" }}>{totalPoints}</td>
+                <td style={{ textAlign: "right" }}>{totalPim}</td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </section>
 
       {/* Scoring Game Log */}
       <section className="panel">
         <div className="section-heading" style={{ margin: "0 0 16px" }}>
-          <h2 style={{ margin: 0 }}>Recent Scoring Events</h2>
-          <span>Verified game sheet records</span>
+          <h2 style={{ margin: 0 }}>Game Log</h2>
+          <span>Recorded scoring &amp; penalty events</span>
         </div>
         {(goalEvents && goalEvents.length > 0) ? (
           <div className="table-wrap">
