@@ -217,6 +217,40 @@ export default async function PlayerProfilePage({
         </div>
       </section>
 
+      {/* Shareable Digital Player Card & Milestones */}
+      <section
+        className="panel"
+        style={{
+          marginBottom: "24px",
+          background: "linear-gradient(135deg, #0d1d29 0%, #081017 100%)",
+          border: "1px solid rgba(199, 244, 80, 0.35)",
+        }}
+      >
+        <div className="section-heading" style={{ margin: "0 0 12px" }}>
+          <h2 style={{ margin: 0 }}>Digital Player Card &amp; Milestones</h2>
+          <span className="badge" style={{ background: "rgba(199, 244, 80, 0.15)", color: "var(--lime)" }}>
+            #{jerseyNumber ?? "0"} · {position}
+          </span>
+        </div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", alignItems: "center", justifyContent: "space-between" }}>
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+            {goalsScored >= 1 && <span className="badge">Goal Scorer</span>}
+            {totalPoints >= 10 && <span className="badge">10+ Points Milestone</span>}
+            {totalPoints >= 50 && <span className="badge">50+ Points Milestone</span>}
+            {gamesPlayed >= 50 && <span className="badge">50+ Games Milestone</span>}
+            {gamesPlayed >= 100 && <span className="badge">100+ Games Milestone</span>}
+            {goalsScored === 0 && totalPoints < 10 && gamesPlayed < 50 && (
+              <span style={{ fontSize: "12.5px", color: "var(--muted)" }}>
+                Milestones unlock automatically as official game stats accumulate.
+              </span>
+            )}
+          </div>
+          <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>
+            Shareable URL: <code>/players/{playerId}</code>
+          </span>
+        </div>
+      </section>
+
       {/* Scoring Game Log */}
       <section className="panel">
         <div className="section-heading" style={{ margin: "0 0 16px" }}>

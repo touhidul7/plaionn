@@ -4,6 +4,7 @@ import { z } from "zod";
 import { LiveScoreboard } from "@/components/live-scoreboard";
 import { ShotsAndGoalieBoxscore } from "@/components/shots-and-goalie-boxscore";
 import { GameStarsBanner } from "@/components/game-stars-banner";
+import { GameFanPredictions } from "@/components/game-fan-predictions";
 import { GameVideoPackage } from "@/components/game-video-package";
 import { TheScoreClipsCarousel } from "@/components/thescore-clips";
 import { getLeagueData } from "@/lib/league";
@@ -370,6 +371,29 @@ export default async function LiveGamePage({
 
       {/* 2b. theScore-Style Clips Video Carousel */}
       <TheScoreClipsCarousel gameId={gameId} homeTeam={homeName} awayTeam={awayName} />
+
+      {/* 3. Fan Predictions (Scheduled) or Auto-Generated Game Recap (Final) */}
+      {!isCompleted && !isLive && (
+        <GameFanPredictions gameId={gameId} awayName={awayName} homeName={homeName} />
+      )}
+      {isCompleted && (
+        <section className="panel" style={{ marginBottom: "24px" }}>
+          <div className="section-heading" style={{ margin: "0 0 8px" }}>
+            <h2 style={{ margin: 0, fontSize: "16px" }}>Game Recap</h2>
+            <span className="badge">Official Summary</span>
+          </div>
+          <p style={{ margin: 0, fontSize: "13.5px", color: "var(--muted)", lineHeight: 1.5 }}>
+            {displayAwayTotal > displayHomeTotal
+              ? `${awayName} defeated ${homeName} ${displayAwayTotal}–${displayHomeTotal}.`
+              : displayHomeTotal > displayAwayTotal
+                ? `${homeName} defeated ${awayName} ${displayHomeTotal}–${displayAwayTotal}.`
+                : `${awayName} and ${homeName} finished tied ${displayAwayTotal}–${displayHomeTotal}.`}{" "}
+            {realGoals.length > 0
+              ? `${realGoals.length} total goal${realGoals.length === 1 ? "" : "s"} and ${realPenalties.length} penalt${realPenalties.length === 1 ? "y" : "ies"} recorded.`
+              : ""}
+          </p>
+        </section>
+      )}
 
       {/* 3. Scoring by Period */}
       <section className="panel" style={{ marginBottom: "24px" }}>

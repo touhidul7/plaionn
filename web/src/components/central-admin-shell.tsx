@@ -405,7 +405,29 @@ export function CentralAdminShell({
                 </div>
               </div>
 
-              <div style={{ borderTop: "1px solid #162634", paddingTop: "18px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
+              <div style={{ borderTop: "1px solid #162634", paddingTop: "18px", marginTop: "18px", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "16px" }}>
+                <div style={{ background: "#081017", border: "1px solid #162634", borderRadius: "10px", padding: "16px" }}>
+                  <h4 style={{ margin: "0 0 6px", fontSize: "14px", color: "#c7f450" }}>Administration → Recovery</h4>
+                  <p style={{ margin: "0 0 10px", fontSize: "12px", color: "var(--muted)", lineHeight: 1.5 }}>
+                    Staging restore verification: reconcile league ({initialLeagues.length}), user, game, and payment counts before launch and confirm historical records open cleanly.
+                  </p>
+                  <span className="badge" style={{ fontSize: "10.5px", background: "rgba(16, 185, 129, 0.16)", color: "#10b981" }}>
+                    Backup &amp; Restore Checklist Ready
+                  </span>
+                </div>
+
+                <div style={{ background: "#081017", border: "1px solid #162634", borderRadius: "10px", padding: "16px" }}>
+                  <h4 style={{ margin: "0 0 6px", fontSize: "14px", color: "#38bdf8" }}>Administration → AI Assistant</h4>
+                  <p style={{ margin: "0 0 10px", fontSize: "12px", color: "var(--muted)", lineHeight: 1.5 }}>
+                    Permission-scoped read-only queries (missing waivers, unpaid balances, available officials) and preview-confirmed drafts for scheduling, rollover, and reminders.
+                  </p>
+                  <span className="badge" style={{ fontSize: "10.5px", background: "rgba(56, 189, 248, 0.16)", color: "#38bdf8" }}>
+                    Preview &amp; Confirmation Enforced
+                  </span>
+                </div>
+              </div>
+
+              <div style={{ borderTop: "1px solid #162634", paddingTop: "18px", marginTop: "18px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
                 <div>
                   <h4 style={{ margin: 0, fontSize: "14px" }}>Session &amp; Account Control</h4>
                   <p style={{ margin: "2px 0 0", fontSize: "12px", color: "var(--muted)" }}>
