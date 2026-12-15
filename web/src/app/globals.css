@@ -444,19 +444,41 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   .plaionn-nav-menu.open {
     display: flex;
     flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
     position: absolute;
     top: 100%;
     left: 0;
     right: 0;
     background: #0c1921;
-    padding: 12px;
+    padding: 12px 16px 24px;
+    max-height: calc(100vh - 135px);
+    overflow-y: auto;
     border-bottom: 2px solid var(--lime);
-    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.6);
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.75);
     z-index: 100;
   }
-  .plaionn-nav-item a {
-    padding: 10px 14px;
-    border-radius: 6px;
+  .plaionn-nav-item {
+    width: 100%;
+    display: block;
+  }
+  .plaionn-nav-item a,
+  .plaionn-nav-item a.button {
+    width: 100% !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    text-align: left !important;
+    padding: 12px 16px !important;
+    border-radius: 8px !important;
+    min-height: 44px !important;
+    margin: 0 !important;
+    border-bottom: none !important;
+    box-sizing: border-box !important;
+  }
+  .plaionn-nav-item a.active {
+    background: rgba(199, 244, 80, 0.12) !important;
+    border-left: 3px solid var(--lime) !important;
   }
 }
 
