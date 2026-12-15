@@ -557,15 +557,17 @@ export function AdminUsersManager({
           marginBottom: "18px",
         }}
       >
-        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center", flex: "1 1 auto" }}>
           <select
             value={filterLeague}
             onChange={(e) => setFilterLeague(e.target.value)}
             style={{
+              width: "auto",
+              minWidth: "150px",
               background: "#13232e",
               border: "1px solid var(--line)",
               borderRadius: "6px",
-              padding: "6px 10px",
+              padding: "7px 12px",
               color: "var(--text)",
               fontSize: "12.5px",
             }}
@@ -582,10 +584,12 @@ export function AdminUsersManager({
             value={filterRole}
             onChange={(e) => setFilterRole(e.target.value)}
             style={{
+              width: "auto",
+              minWidth: "150px",
               background: "#13232e",
               border: "1px solid var(--line)",
               borderRadius: "6px",
-              padding: "6px 10px",
+              padding: "7px 12px",
               color: "var(--text)",
               fontSize: "12.5px",
             }}
@@ -602,10 +606,12 @@ export function AdminUsersManager({
             value={filterStatus}
             onChange={(e) => setFilterStatus(e.target.value)}
             style={{
+              width: "auto",
+              minWidth: "170px",
               background: "#13232e",
               border: "1px solid var(--line)",
               borderRadius: "6px",
-              padding: "6px 10px",
+              padding: "7px 12px",
               color: "var(--text)",
               fontSize: "12.5px",
             }}
@@ -623,13 +629,15 @@ export function AdminUsersManager({
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
           style={{
+            width: "auto",
+            flex: "1 1 240px",
             background: "#13232e",
             border: "1px solid var(--line)",
             borderRadius: "6px",
-            padding: "6px 14px",
+            padding: "7px 14px",
             color: "var(--text)",
             fontSize: "13px",
-            minWidth: "240px",
+            minWidth: "220px",
           }}
         />
       </div>

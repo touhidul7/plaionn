@@ -951,10 +951,10 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                   <button
                     type="button"
                     onClick={() => setTab("teams")}
-                    style={{ textAlign: "left", cursor: "pointer", background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", padding: "16px" }}
+                    style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "4px", width: "100%", textAlign: "left", cursor: "pointer", background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", padding: "16px" }}
                   >
                     <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>Teams</span>
-                    <div style={{ fontSize: "24px", fontWeight: 900, color: primaryColor, marginTop: "4px" }}>
+                    <div style={{ fontSize: "24px", fontWeight: 900, color: primaryColor }}>
                       {teams.length}
                     </div>
                     <span style={{ fontSize: "11px", color: "var(--muted)" }}>Across {divisions.length} divisions</span>
@@ -962,10 +962,10 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                   <button
                     type="button"
                     onClick={() => setTab("rosters")}
-                    style={{ textAlign: "left", cursor: "pointer", background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", padding: "16px" }}
+                    style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "4px", width: "100%", textAlign: "left", cursor: "pointer", background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", padding: "16px" }}
                   >
                     <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>Players</span>
-                    <div style={{ fontSize: "24px", fontWeight: 900, color: "#f0f4f8", marginTop: "4px" }}>
+                    <div style={{ fontSize: "24px", fontWeight: 900, color: "#f0f4f8" }}>
                       {rosterPlayers.length || rosterCount}
                     </div>
                     <span style={{ fontSize: "11px", color: "var(--muted)" }}>Active roster entries</span>
@@ -973,10 +973,10 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                   <button
                     type="button"
                     onClick={() => setTab("schedule")}
-                    style={{ textAlign: "left", cursor: "pointer", background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", padding: "16px" }}
+                    style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "4px", width: "100%", textAlign: "left", cursor: "pointer", background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", padding: "16px" }}
                   >
                     <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>Games this week</span>
-                    <div style={{ fontSize: "24px", fontWeight: 900, color: "#38bdf8", marginTop: "4px" }}>
+                    <div style={{ fontSize: "24px", fontWeight: 900, color: "#38bdf8" }}>
                       {gamesThisWeek}
                     </div>
                     <span style={{ fontSize: "11px", color: "var(--muted)" }}>{games.length} total scheduled</span>
@@ -984,10 +984,10 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                   <button
                     type="button"
                     onClick={() => setTab("teams")}
-                    style={{ textAlign: "left", cursor: "pointer", background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", padding: "16px" }}
+                    style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "4px", width: "100%", textAlign: "left", cursor: "pointer", background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", padding: "16px" }}
                   >
                     <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>Collected</span>
-                    <div style={{ fontSize: "24px", fontWeight: 900, color: "#34d399", marginTop: "4px" }}>
+                    <div style={{ fontSize: "24px", fontWeight: 900, color: "#34d399" }}>
                       ${(totalCollectedCents / 100).toFixed(0)}
                     </div>
                     <span style={{ fontSize: "11px", color: "var(--muted)" }}>Payments recorded</span>
@@ -995,10 +995,10 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                   <button
                     type="button"
                     onClick={() => setTab("teams")}
-                    style={{ textAlign: "left", cursor: "pointer", background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", padding: "16px" }}
+                    style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "4px", width: "100%", textAlign: "left", cursor: "pointer", background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", padding: "16px" }}
                   >
                     <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>Outstanding</span>
-                    <div style={{ fontSize: "24px", fontWeight: 900, color: totalOutstandingCents > 0 ? "#fbbf24" : "var(--muted)", marginTop: "4px" }}>
+                    <div style={{ fontSize: "24px", fontWeight: 900, color: totalOutstandingCents > 0 ? "#fbbf24" : "var(--muted)" }}>
                       ${(totalOutstandingCents / 100).toFixed(0)}
                     </div>
                     <span style={{ fontSize: "11px", color: "var(--muted)" }}>Open balances</span>
@@ -1431,6 +1431,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                   value={selectedDivisionFilter}
                   onChange={(e) => setSelectedDivisionFilter(e.target.value)}
                   style={{
+                    width: "auto",
                     background: "#0c1822",
                     color: "var(--text)",
                     border: "1px solid #1e3347",

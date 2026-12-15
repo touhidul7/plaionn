@@ -256,30 +256,30 @@ export function CentralAdminShell({
                 <button
                   type="button"
                   onClick={() => setTab("leagues")}
-                  style={{ textAlign: "left", cursor: "pointer", background: "#081017", border: "1px solid #162634", borderRadius: "10px", padding: "14px" }}
+                  style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "6px", width: "100%", textAlign: "left", cursor: "pointer", background: "#081017", border: "1px solid #162634", borderRadius: "10px", padding: "16px" }}
                 >
-                  <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>Live Leagues</span>
-                  <div style={{ fontSize: "24px", fontWeight: 900, color: "#c7f450", marginTop: "4px" }}>
+                  <span style={{ fontSize: "12px", color: "var(--muted)", fontWeight: 600 }}>Live Leagues</span>
+                  <div style={{ fontSize: "26px", fontWeight: 900, color: "#c7f450", lineHeight: 1 }}>
                     {initialLeagues.filter((l) => l.status !== "Demo" && l.status !== "Archived").length}
                   </div>
                 </button>
                 <button
                   type="button"
                   onClick={() => setTab("leagues")}
-                  style={{ textAlign: "left", cursor: "pointer", background: "#081017", border: "1px solid #162634", borderRadius: "10px", padding: "14px" }}
+                  style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "6px", width: "100%", textAlign: "left", cursor: "pointer", background: "#081017", border: "1px solid #162634", borderRadius: "10px", padding: "16px" }}
                 >
-                  <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>Registered Teams</span>
-                  <div style={{ fontSize: "24px", fontWeight: 900, color: "#f0f4f8", marginTop: "4px" }}>
+                  <span style={{ fontSize: "12px", color: "var(--muted)", fontWeight: 600 }}>Registered Teams</span>
+                  <div style={{ fontSize: "26px", fontWeight: 900, color: "#f0f4f8", lineHeight: 1 }}>
                     {initialLeagues.filter((l) => l.status !== "Demo" && l.status !== "Archived").reduce((s, l) => s + (l.teams || 0), 0)}
                   </div>
                 </button>
                 <button
                   type="button"
                   onClick={() => setTab("users")}
-                  style={{ textAlign: "left", cursor: "pointer", background: "#081017", border: "1px solid #162634", borderRadius: "10px", padding: "14px" }}
+                  style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "6px", width: "100%", textAlign: "left", cursor: "pointer", background: "#081017", border: "1px solid #162634", borderRadius: "10px", padding: "16px" }}
                 >
-                  <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>Demo / Sandbox Leagues</span>
-                  <div style={{ fontSize: "24px", fontWeight: 900, color: "#c084fc", marginTop: "4px" }}>
+                  <span style={{ fontSize: "12px", color: "var(--muted)", fontWeight: 600 }}>Demo / Sandbox Leagues</span>
+                  <div style={{ fontSize: "26px", fontWeight: 900, color: "#c084fc", lineHeight: 1 }}>
                     {initialLeagues.filter((l) => l.status === "Demo").length}
                   </div>
                 </button>

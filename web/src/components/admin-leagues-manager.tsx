@@ -207,11 +207,13 @@ export function AdminLeaguesManager({
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           style={{
-            flex: "1 1 220px",
+            flex: "1 1 240px",
+            width: "auto",
+            minWidth: "200px",
             background: "#081017",
             border: "1px solid var(--line)",
             borderRadius: "6px",
-            padding: "6px 12px",
+            padding: "8px 12px",
             color: "var(--text)",
             fontSize: "12.5px",
           }}
@@ -220,10 +222,12 @@ export function AdminLeaguesManager({
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
           style={{
+            width: "auto",
+            minWidth: "150px",
             background: "#081017",
             border: "1px solid var(--line)",
             borderRadius: "6px",
-            padding: "6px 10px",
+            padding: "8px 12px",
             color: "var(--text)",
             fontSize: "12.5px",
           }}
@@ -239,10 +243,12 @@ export function AdminLeaguesManager({
           value={operatorFilter}
           onChange={(e) => setOperatorFilter(e.target.value)}
           style={{
+            width: "auto",
+            minWidth: "150px",
             background: "#081017",
             border: "1px solid var(--line)",
             borderRadius: "6px",
-            padding: "6px 10px",
+            padding: "8px 12px",
             color: "var(--text)",
             fontSize: "12.5px",
           }}
