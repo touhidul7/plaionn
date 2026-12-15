@@ -549,6 +549,7 @@ export function AdminUsersManager({
 
       {/* Filters & Search */}
       <div
+        className="admin-filter-bar"
         style={{
           display: "flex",
           justifyContent: "space-between",
@@ -641,6 +642,21 @@ export function AdminUsersManager({
             minWidth: "220px",
           }}
         />
+        {(filterLeague !== "All" || filterRole !== "All" || filterStatus !== "All" || searchTerm) && (
+          <button
+            type="button"
+            className="button button-sm button-outline admin-filter-reset"
+            onClick={() => {
+              setFilterLeague("All");
+              setFilterRole("All");
+              setFilterStatus("All");
+              setSearchTerm("");
+            }}
+            style={{ fontSize: "12px", padding: "7px 12px" }}
+          >
+            Reset Filters
+          </button>
+        )}
       </div>
 
       {/* Directory Table */}

@@ -1721,7 +1721,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
             </div>
 
             {/* Filter Bar: Single-Row Horizontal Filters (Season, Division, Team, Clearance Status per Mark Meeting) */}
-            <div style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: "10px", flexWrap: "wrap", background: "#091219", padding: "12px 16px", borderRadius: "10px", border: "1px solid #162634" }}>
+            <div className="admin-filter-bar" style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: "10px", flexWrap: "wrap", background: "#091219", padding: "12px 16px", borderRadius: "10px", border: "1px solid #162634" }}>
               <select
                 value={rosterSeasonFilter}
                 onChange={(e) => setRosterSeasonFilter(e.target.value)}
@@ -1960,7 +1960,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
             </div>
 
             {/* Schedule Filters: Single-Row Horizontal Filters (Season, Division, Team per Video 2 & Mark Meeting) */}
-            <div style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: "10px", flexWrap: "wrap", background: "#091219", padding: "12px 16px", borderRadius: "10px", border: "1px solid #162634" }}>
+            <div className="admin-filter-bar" style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: "10px", flexWrap: "wrap", background: "#091219", padding: "12px 16px", borderRadius: "10px", border: "1px solid #162634" }}>
               <select
                 value={scheduleSeasonFilter}
                 onChange={(e) => setScheduleSeasonFilter(e.target.value)}

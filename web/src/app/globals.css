@@ -2063,6 +2063,37 @@ nextjs-portal {
     padding: 14px 12px 84px !important;
   }
 
+  .admin-filter-bar {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    gap: 8px !important;
+    width: 100% !important;
+    align-items: stretch !important;
+  }
+
+  .admin-filter-bar > div {
+    display: contents !important;
+  }
+
+  .admin-filter-bar input[type="text"],
+  .admin-filter-bar input[type="search"] {
+    grid-column: 1 / -1 !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: none !important;
+  }
+
+  .admin-filter-bar select {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: none !important;
+  }
+
+  .admin-filter-bar .admin-filter-reset {
+    grid-column: 1 / -1 !important;
+    width: 100% !important;
+  }
+
   .admin-hide-mobile {
     display: none !important;
   }

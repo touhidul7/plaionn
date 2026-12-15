@@ -201,7 +201,7 @@ export function AdminLeaguesManager({
       </div>
 
       {/* Search & Filters */}
-      <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", marginBottom: "16px", alignItems: "center" }}>
+      <div className="admin-filter-bar" style={{ display: "flex", gap: "10px", flexWrap: "wrap", marginBottom: "16px", alignItems: "center" }}>
         <input
           type="text"
           placeholder="Search leagues or domains..."
