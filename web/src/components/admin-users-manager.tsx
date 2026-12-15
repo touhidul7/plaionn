@@ -74,6 +74,7 @@ export function AdminUsersManager({
 
   const [toast, setToast] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [openMenuUserId, setOpenMenuUserId] = useState<string | null>(null);
 
   // Invite modal state
   const [isInviteOpen, setIsInviteOpen] = useState(false);
@@ -753,85 +754,114 @@ export function AdminUsersManager({
                         : "Never"}
                     </td>
                     <td style={{ textAlign: "right" }}>
-                      <div style={{ display: "inline-flex", gap: "6px", flexWrap: "wrap", justifyContent: "flex-end" }}>
+                      <div style={{ display: "inline-flex", gap: "6px", flexWrap: "nowrap", justifyContent: "flex-end", alignItems: "center", position: "relative" }}>
                         <button
                           type="button"
                           disabled={busy}
                           onClick={() => openEditModal(usr)}
                           className="button button-sm button-outline"
-                          style={{ fontSize: "11px", padding: "3px 9px" }}
+                          style={{ fontSize: "11.5px", padding: "5px 11px", whiteSpace: "nowrap" }}
                           title="Edit role assignments (does not affect other accounts)"
                         >
                           Edit access
                         </button>
-                        {usr.accountStatus === "Invited" && (
-                          <>
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => runRowAction(usr, "resend_invite")}
-                              className="button button-sm button-outline"
-                              style={{ fontSize: "11px", padding: "3px 9px" }}
-                              title="Resend invitation email for existing grants"
-                            >
-                              Resend invite
-                            </button>
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => runRowAction(usr, "revoke_invite")}
-                              className="button button-sm button-outline"
-                              style={{ fontSize: "11px", padding: "3px 9px", color: "#f59e0b" }}
-                              title="Invalidate pending invitation and clear pending grants"
-                            >
-                              Revoke invite
-                            </button>
-                          </>
-                        )}
-                        {leagueGrant?.leagueId && (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() =>
-                              runRowAction(usr, "remove_from_league", {
-                                leagueId: leagueGrant.leagueId || "",
-                                reason: `Removed from ${leagueGrant.leagueName || "league"}`,
-                              })
-                            }
-                            className="button button-sm button-outline"
-                            style={{ fontSize: "11px", padding: "3px 9px" }}
-                            title={`Removes membership in ${leagueGrant.leagueName || "this league"} only; keeps account and other leagues intact`}
-                          >
-                            Remove from league
-                          </button>
-                        )}
-                        {usr.accountStatus === "Deactivated" ? (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => runRowAction(usr, "reactivate_account")}
-                            className="button button-sm button-outline"
-                            style={{ fontSize: "11px", padding: "3px 9px", color: "var(--lime)" }}
-                          >
-                            Reactivate
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => runRowAction(usr, "deactivate_account")}
-                            className="button button-sm"
+                        <button
+                          type="button"
+                          aria-label={`More actions for ${usr.email}`}
+                          onClick={() => setOpenMenuUserId(openMenuUserId === usr.id ? null : usr.id)}
+                          className="button button-sm button-outline"
+                          style={{ fontSize: "14px", padding: "4px 10px", lineHeight: 1, minWidth: "34px" }}
+                        >
+                          ⋮
+                        </button>
+
+                        {openMenuUserId === usr.id && (
+                          <div
                             style={{
-                              fontSize: "11px",
-                              padding: "3px 9px",
-                              background: "rgba(239, 68, 68, 0.14)",
-                              color: "#f87171",
-                              border: "1px solid rgba(239, 68, 68, 0.3)",
+                              position: "absolute",
+                              right: 0,
+                              top: "calc(100% + 6px)",
+                              background: "#0c1822",
+                              border: "1px solid #1e3347",
+                              borderRadius: "10px",
+                              padding: "6px",
+                              zIndex: 60,
+                              minWidth: "185px",
+                              boxShadow: "0 12px 30px rgba(0, 0, 0, 0.65)",
+                              display: "flex",
+                              flexDirection: "column",
+                              gap: "4px",
+                              textAlign: "left",
                             }}
-                            title="Blocks sign-in and revokes active session access while preserving audit history"
                           >
-                            Deactivate account
-                          </button>
+                            {usr.accountStatus === "Invited" && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => {
+                                    setOpenMenuUserId(null);
+                                    runRowAction(usr, "resend_invite");
+                                  }}
+                                  style={{ width: "100%", textAlign: "left", background: "transparent", border: "none", padding: "8px 10px", borderRadius: "6px", fontSize: "12px", fontWeight: 600, color: "var(--text)", cursor: "pointer" }}
+                                >
+                                  Resend invite
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => {
+                                    setOpenMenuUserId(null);
+                                    runRowAction(usr, "revoke_invite");
+                                  }}
+                                  style={{ width: "100%", textAlign: "left", background: "transparent", border: "none", padding: "8px 10px", borderRadius: "6px", fontSize: "12px", fontWeight: 600, color: "#f59e0b", cursor: "pointer" }}
+                                >
+                                  Revoke invite
+                                </button>
+                              </>
+                            )}
+                            {leagueGrant?.leagueId && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => {
+                                  setOpenMenuUserId(null);
+                                  runRowAction(usr, "remove_from_league", {
+                                    leagueId: leagueGrant.leagueId || "",
+                                    reason: `Removed from ${leagueGrant.leagueName || "league"}`,
+                                  });
+                                }}
+                                style={{ width: "100%", textAlign: "left", background: "transparent", border: "none", padding: "8px 10px", borderRadius: "6px", fontSize: "12px", fontWeight: 600, color: "var(--text)", cursor: "pointer" }}
+                              >
+                                Remove from league
+                              </button>
+                            )}
+                            {usr.accountStatus === "Deactivated" ? (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => {
+                                  setOpenMenuUserId(null);
+                                  runRowAction(usr, "reactivate_account");
+                                }}
+                                style={{ width: "100%", textAlign: "left", background: "transparent", border: "none", padding: "8px 10px", borderRadius: "6px", fontSize: "12px", fontWeight: 600, color: "var(--lime)", cursor: "pointer" }}
+                              >
+                                Reactivate account
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => {
+                                  setOpenMenuUserId(null);
+                                  runRowAction(usr, "deactivate_account");
+                                }}
+                                style={{ width: "100%", textAlign: "left", background: "rgba(239, 68, 68, 0.12)", border: "1px solid rgba(239, 68, 68, 0.25)", padding: "8px 10px", borderRadius: "6px", fontSize: "12px", fontWeight: 600, color: "#f87171", cursor: "pointer" }}
+                              >
+                                Deactivate account
+                              </button>
+                            )}
+                          </div>
                         )}
                       </div>
                     </td>

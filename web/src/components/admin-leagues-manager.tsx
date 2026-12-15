@@ -36,6 +36,7 @@ export function AdminLeaguesManager({
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [operatorFilter, setOperatorFilter] = useState("All");
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
 
   // Form fields
   const [name, setName] = useState("");
@@ -359,30 +360,66 @@ export function AdminLeaguesManager({
                   </span>
                 </td>
                 <td style={{ textAlign: "right" }}>
-                  <div style={{ display: "flex", gap: "6px", justifyContent: "flex-end", alignItems: "center", flexWrap: "wrap" }}>
+                  <div style={{ display: "inline-flex", gap: "6px", justifyContent: "flex-end", alignItems: "center", flexWrap: "nowrap", position: "relative" }}>
                     <Link
                       href={`/admin/league/${lg.id}`}
                       className="button button-sm primary"
-                      style={{ fontSize: "11px", padding: "4px 10px", fontWeight: 700 }}
+                      style={{ fontSize: "11.5px", padding: "5px 12px", fontWeight: 700, whiteSpace: "nowrap" }}
                     >
                       Manage League
                     </Link>
-                    <a
-                      href={`/api/switch-league?league=${lg.id}&redirect=/`}
-                      target="_blank"
-                      rel="noreferrer"
+
+                    <button
+                      type="button"
+                      aria-label={`More actions for ${lg.name}`}
+                      onClick={() => setOpenMenuId(openMenuId === lg.id ? null : lg.id)}
                       className="button button-sm button-outline"
-                      style={{ fontSize: "11px", padding: "4px 10px" }}
-                      title={`Launch ${lg.name} Public Site`}
+                      style={{ fontSize: "14px", padding: "4px 10px", lineHeight: 1, minWidth: "34px" }}
                     >
-                      Public ↗
-                    </a>
-                    {!isLeagueAdminOnly && (
-                      <>
-                        {lg.status !== "Archived" && (
+                      ⋮
+                    </button>
+
+                    {openMenuId === lg.id && (
+                      <div
+                        style={{
+                          position: "absolute",
+                          right: 0,
+                          top: "calc(100% + 6px)",
+                          background: "#0c1822",
+                          border: "1px solid #1e3347",
+                          borderRadius: "10px",
+                          padding: "6px",
+                          zIndex: 60,
+                          minWidth: "175px",
+                          boxShadow: "0 12px 30px rgba(0, 0, 0, 0.65)",
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: "4px",
+                          textAlign: "left",
+                        }}
+                      >
+                        <a
+                          href={`/api/switch-league?league=${lg.id}&redirect=/`}
+                          target="_blank"
+                          rel="noreferrer"
+                          onClick={() => setOpenMenuId(null)}
+                          style={{
+                            display: "block",
+                            padding: "8px 10px",
+                            borderRadius: "6px",
+                            fontSize: "12px",
+                            fontWeight: 600,
+                            color: "var(--text)",
+                            textDecoration: "none",
+                          }}
+                        >
+                          Public Website ↗
+                        </a>
+                        {!isLeagueAdminOnly && lg.status !== "Archived" && (
                           <button
                             type="button"
                             onClick={async () => {
+                              setOpenMenuId(null);
                               if (!confirm(`Archive "${lg.name}"? Type OK to confirm archiving ${lg.name}.`)) return;
                               const res = await fetch("/api/admin/leagues", {
                                 method: "PUT",
@@ -394,54 +431,46 @@ export function AdminLeaguesManager({
                                 setToast(`Archived ${lg.name}.`);
                               }
                             }}
-                            className="button button-sm button-outline"
-                            style={{ fontSize: "11px", padding: "4px 8px" }}
-                          >
-                            Archive
-                          </button>
-                        )}
-                        <details style={{ position: "relative" }}>
-                          <summary
-                            className="button button-sm button-outline"
-                            style={{ fontSize: "11px", padding: "4px 8px", listStyle: "none", cursor: "pointer" }}
-                          >
-                            More ▾
-                          </summary>
-                          <div
                             style={{
-                              position: "absolute",
-                              right: 0,
-                              top: "100%",
-                              marginTop: "4px",
-                              background: "#0c1822",
-                              border: "1px solid var(--line)",
-                              borderRadius: "8px",
-                              padding: "6px",
-                              zIndex: 30,
-                              minWidth: "140px",
-                              display: "flex",
-                              flexDirection: "column",
-                              gap: "4px",
+                              width: "100%",
+                              textAlign: "left",
+                              background: "transparent",
+                              border: "none",
+                              padding: "8px 10px",
+                              borderRadius: "6px",
+                              fontSize: "12px",
+                              fontWeight: 600,
+                              color: "var(--text)",
+                              cursor: "pointer",
                             }}
                           >
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteLeague(lg)}
-                              className="button button-sm"
-                              style={{
-                                fontSize: "11px",
-                                padding: "4px 8px",
-                                background: "rgba(239, 68, 68, 0.15)",
-                                color: "#f87171",
-                                border: "1px solid rgba(239, 68, 68, 0.3)",
-                                cursor: "pointer",
-                              }}
-                            >
-                              Delete permanently
-                            </button>
-                          </div>
-                        </details>
-                      </>
+                            Archive League
+                          </button>
+                        )}
+                        {!isLeagueAdminOnly && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpenMenuId(null);
+                              handleDeleteLeague(lg);
+                            }}
+                            style={{
+                              width: "100%",
+                              textAlign: "left",
+                              background: "rgba(239, 68, 68, 0.12)",
+                              border: "1px solid rgba(239, 68, 68, 0.25)",
+                              padding: "8px 10px",
+                              borderRadius: "6px",
+                              fontSize: "12px",
+                              fontWeight: 600,
+                              color: "#f87171",
+                              cursor: "pointer",
+                            }}
+                          >
+                            Delete permanently
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
                 </td>
