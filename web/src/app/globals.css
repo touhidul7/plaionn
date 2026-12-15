@@ -2038,6 +2038,21 @@ nextjs-portal {
     gap: 6px !important;
   }
 
+  .admin-nav-desktop {
+    display: none !important;
+  }
+
+  .admin-mobile-bar {
+    display: flex !important;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 14px;
+    background: #091219;
+    border-top: 1px solid #162634;
+    border-bottom: 1px solid #162634;
+    gap: 10px;
+  }
+
   .admin-nav-inner {
     padding: 0 10px !important;
     -webkit-overflow-scrolling: touch;
@@ -2140,7 +2155,8 @@ nextjs-portal {
 }
 
 @media (min-width: 769px) {
-  .mobile-bottom-nav {
+  .mobile-bottom-nav,
+  .admin-mobile-bar {
     display: none;
   }
 }

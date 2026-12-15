@@ -27,6 +27,7 @@ export function CentralAdminShell({
   const router = useRouter();
   const searchParams = useSearchParams();
   const [activeTab, setActiveTab] = useState<string>(searchParams.get("tab") || "leagues");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   useEffect(() => {
     const tabFromUrl = searchParams.get("tab");
@@ -180,8 +181,9 @@ export function CentralAdminShell({
         </div>
       </header>
 
-      {/* 2. Main Tab Navigation Bar: Horizontal Bar (No Sidebar) */}
+      {/* 2. Main Tab Navigation Bar: Desktop Horizontal / Mobile Hamburger Drawer */}
       <nav
+        className="admin-nav-desktop"
         style={{
           background: "#091219",
           borderBottom: "1px solid #162634",
@@ -242,6 +244,103 @@ export function CentralAdminShell({
         })}
         </div>
       </nav>
+
+      {/* Mobile Hamburger Bar & Slide-Out Menu */}
+      <div className="admin-mobile-bar">
+        <button
+          type="button"
+          onClick={() => setMobileMenuOpen(true)}
+          aria-label="Open navigation menu"
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "8px",
+            background: "#101d27",
+            color: "#ffffff",
+            border: "1px solid #1e3347",
+            borderRadius: "8px",
+            padding: "8px 12px",
+            fontSize: "13px",
+            fontWeight: 700,
+            cursor: "pointer",
+          }}
+        >
+          <span>☰</span>
+          <span>Menu</span>
+        </button>
+        <span style={{ fontSize: "13px", fontWeight: 700, color: "#c7f450" }}>
+          {navTabs.find((t) => t.key === activeTab)?.icon}{" "}
+          {navTabs.find((t) => t.key === activeTab)?.label || "Platform Dashboard"}
+        </span>
+      </div>
+
+      {mobileMenuOpen && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 90,
+            background: "rgba(0,0,0,0.7)",
+            display: "flex",
+          }}
+          onClick={() => setMobileMenuOpen(false)}
+        >
+          <div
+            style={{
+              width: "280px",
+              maxWidth: "85vw",
+              height: "100%",
+              background: "#081017",
+              borderRight: "1px solid #162634",
+              padding: "18px 14px",
+              display: "flex",
+              flexDirection: "column",
+              gap: "8px",
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
+              <strong style={{ fontSize: "14px", color: "#c7f450" }}>Platform Dashboard</strong>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                style={{ background: "none", border: "none", color: "#94a3b8", fontSize: "20px", cursor: "pointer" }}
+              >
+                ✕
+              </button>
+            </div>
+            {navTabs.map((item) => {
+              const isActive = activeTab === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => {
+                    setTab(item.key);
+                    setMobileMenuOpen(false);
+                  }}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    padding: "12px 14px",
+                    borderRadius: "8px",
+                    border: isActive ? "1px solid #c7f450" : "1px solid transparent",
+                    background: isActive ? "rgba(199, 244, 80, 0.12)" : "#0d1b24",
+                    color: isActive ? "#ffffff" : "#94a3b8",
+                    fontSize: "14px",
+                    fontWeight: isActive ? 800 : 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  <span>{item.icon} {item.label}</span>
+                  {item.badge !== undefined && <span className="badge">{item.badge}</span>}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
       </div>
 
       {/* 3. Main Content Body: Standardized Full-Width Layout */}
