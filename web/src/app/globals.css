@@ -2023,7 +2023,54 @@ nextjs-portal {
   .metrics .panel { padding: 16px; }
   footer { padding: 14px 16px 90px; }
   .rink { right: -190px; }
-  .table { min-width: 450px; }
+  .table { min-width: 0; }
+
+  .admin-header-inner {
+    padding: 10px 14px !important;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+
+  .admin-header-actions {
+    width: 100%;
+    justify-content: flex-start !important;
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+  }
+
+  .admin-nav-inner {
+    padding: 0 10px !important;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .admin-main-inner {
+    padding: 14px 12px 84px !important;
+  }
+
+  .admin-hide-mobile {
+    display: none !important;
+  }
+
+  .panel {
+    padding: 14px !important;
+  }
+
+  .plaionn-hero {
+    padding: 24px 16px !important;
+    min-height: auto !important;
+  }
+
+  .plaionn-hero-title {
+    font-size: 26px !important;
+    line-height: 1.15 !important;
+  }
+
+  .plaionn-header-top-inner {
+    padding: 0 14px !important;
+    flex-wrap: wrap !important;
+    gap: 10px !important;
+  }
 
   html, body {
     overflow-x: clip;

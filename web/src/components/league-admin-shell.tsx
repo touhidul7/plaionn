@@ -720,6 +720,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
           }}
         >
         <div
+          className="admin-header-inner"
           style={{
             maxWidth: "1360px",
             margin: "0 auto",
@@ -775,7 +776,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
             {league.name.charAt(0).toUpperCase()}
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0, flexWrap: "wrap" }}>
             {allLeagues.length > 1 ? (
               <select
                 value={league.id}
@@ -825,7 +826,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
         </div>
 
         {/* Right Tools: Public Schedule & Settings */}
-        <div style={{ display: "flex", alignItems: "center", gap: "10px", flexShrink: 0 }}>
+        <div className="admin-header-actions" style={{ display: "flex", alignItems: "center", gap: "10px", flexShrink: 0 }}>
           <a
             href={publicScheduleUrl}
             target="_blank"
@@ -872,6 +873,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
         }}
       >
         <div
+          className="admin-nav-inner"
           style={{
             maxWidth: "1360px",
             margin: "0 auto",
@@ -928,7 +930,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
       </div>
 
       {/* Main Content Area - Full width with clean 1-inch padding */}
-      <main style={{ padding: "24px 48px", maxWidth: "1360px", margin: "0 auto" }}>
+      <main className="admin-main-inner" style={{ padding: "24px 48px", maxWidth: "1360px", margin: "0 auto" }}>
         {/* Tab 1: Overview */}
         {activeTab === "overview" && (
           <div style={{ display: "flex", flexDirection: "column", gap: "22px" }}>

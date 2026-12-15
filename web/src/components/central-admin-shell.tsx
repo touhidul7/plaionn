@@ -76,6 +76,7 @@ export function CentralAdminShell({
           }}
         >
         <div
+          className="admin-header-inner"
           style={{
             maxWidth: "1360px",
             margin: "0 auto",
@@ -108,8 +109,8 @@ export function CentralAdminShell({
           </div>
 
           <div style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <span style={{ fontSize: "16px", fontWeight: 800, color: "#ffffff", whiteSpace: "nowrap" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+              <span style={{ fontSize: "15px", fontWeight: 800, color: "#ffffff" }}>
                 PLAIONN Multi-League Admin
               </span>
               <span
@@ -133,7 +134,7 @@ export function CentralAdminShell({
         </div>
 
         {/* Right Tools: Public Site link & Settings */}
-        <div style={{ display: "flex", alignItems: "center", gap: "10px", flexShrink: 0 }}>
+        <div className="admin-header-actions" style={{ display: "flex", alignItems: "center", gap: "10px", flexShrink: 0 }}>
           <Link
             href="/"
             target="_blank"
@@ -187,6 +188,7 @@ export function CentralAdminShell({
         }}
       >
         <div
+          className="admin-nav-inner"
           style={{
             maxWidth: "1360px",
             margin: "0 auto",
@@ -243,7 +245,7 @@ export function CentralAdminShell({
       </div>
 
       {/* 3. Main Content Body: Standardized Full-Width Layout */}
-      <main style={{ padding: "24px 48px", maxWidth: "1360px", margin: "0 auto" }}>
+      <main className="admin-main-inner" style={{ padding: "24px 48px", maxWidth: "1360px", margin: "0 auto" }}>
         {/* Tab 0: Organizations Portfolio Dashboard */}
         {activeTab === "organizations" && !isLeagueAdminOnly && (
           <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
