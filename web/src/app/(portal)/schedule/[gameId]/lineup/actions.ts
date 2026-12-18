@@ -27,7 +27,7 @@ export async function saveGameLineupAction(
     return { status: "error", message: "Invalid lineup format" };
   }
 
-  const { supabase, canManage } = await getLeagueContext();
+  const { supabase } = await getLeagueContext();
 
   const { data, error } = await supabase.rpc("save_game_lineup", {
     target_game: gameId,
@@ -38,7 +38,14 @@ export async function saveGameLineupAction(
   if (error) {
     return {
       status: "error",
-      message: error.message || "Could not save lineup. Please check permissions.",
+      message: ({
+        THREE_APPEARANCES_REQUIRED: "Playoff players need three verified regular-season appearances.",
+        FEES_OUTSTANDING: "A selected player has an outstanding fee.",
+        REGISTRATION_OR_WAIVER_REQUIRED: "Check registration and the current waiver.",
+        SUSPENDED: "A selected player is suspended for this game.",
+        TEAM_ACCESS_REQUIRED: "Only this team's manager or the commissioner can edit its lineup.",
+        GAME_RESULT_LOCKED: "Reopen the game sheet before changing the lineup.",
+      } as Record<string,string>)[error.message] ?? "Check the players and lineup slots before retrying.",
     };
   }
 

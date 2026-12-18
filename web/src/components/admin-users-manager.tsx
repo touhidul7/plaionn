@@ -11,6 +11,7 @@ import {
 } from "@/lib/admin-permissions";
 
 interface DirectoryUser {
+  linkedMemberships?:string[];
   id: string;
   name: string;
   email: string;
@@ -40,12 +41,12 @@ interface AccessHistoryEntry {
   createdAt: string;
 }
 
-function emptyGrant(leagues: LeagueOption[]): UserRoleGrant {
+function emptyGrant(leagues: LeagueOption[],selected?:string): UserRoleGrant {
   return {
     role: "League Admin",
     organization: "",
-    leagueId: leagues[0]?.id || "",
-    leagueName: leagues[0]?.name || "",
+    leagueId: leagues.find(l=>l.id===selected)?.id || "",
+    leagueName: leagues.find(l=>l.id===selected)?.name || "",
     teamEntryId: "",
     teamName: "",
     gameId: "",
@@ -69,6 +70,8 @@ export function AdminUsersManager({
 
   const [searchTerm, setSearchTerm] = useState("");
   const [filterRole, setFilterRole] = useState<string>("All");
+  type Option={id:string;league:string;label:string;season?:string};
+  const [options,setOptions]=useState<{organizations:LeagueOption[];teams:Option[];games:Option[]}>({organizations:[],teams:[],games:[]});
   const [filterLeague, setFilterLeague] = useState<string>("All");
   const [filterStatus, setFilterStatus] = useState<string>("All");
 
@@ -102,6 +105,7 @@ export function AdminUsersManager({
       const data = await res.json();
       if (res.ok && data.success) {
         setUsers(data.users || []);
+        if(data.options) setOptions(data.options);
         if (Array.isArray(data.leagues) && data.leagues.length > 0) {
           setLeagues(data.leagues);
         }
@@ -144,7 +148,7 @@ export function AdminUsersManager({
   const openInviteModal = () => {
     setInviteName("");
     setInviteEmail("");
-    setInviteGrants([emptyGrant(leagues)]);
+    setInviteGrants([emptyGrant(leagues,filterLeague)]);
     setInviteReason("");
     setErrorMsg(null);
     setIsInviteOpen(true);
@@ -154,7 +158,7 @@ export function AdminUsersManager({
     setEditingUser(u);
     setEditName(u.name);
     setEditGrants(
-      u.grants.length > 0 ? u.grants.map((g) => ({ ...g })) : [emptyGrant(leagues)],
+      u.grants.length > 0 ? u.grants.map((g) => ({ ...g })) : [emptyGrant(leagues,filterLeague)],
     );
     setEditReason("");
     setErrorMsg(null);
@@ -265,7 +269,8 @@ export function AdminUsersManager({
     <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
       {grants.map((g, idx) => {
         const needsOrg = g.role === "Organization Admin";
-        const needsLeague = ["Commissioner", "League Admin", "Finance Manager", "Referee", "Timekeeper"].includes(g.role);
+        const needsLeague = !needsOrg && g.role!=="Platform Super Admin";
+        const update=(values:Partial<UserRoleGrant>)=>setGrants(prev=>prev.map((item,i)=>i===idx?{...item,...values}:item));
         const needsTeam = g.role === "Team Manager";
         const needsGame = ["Referee", "Timekeeper"].includes(g.role);
 
@@ -273,8 +278,8 @@ export function AdminUsersManager({
           <div
             key={idx}
             style={{
-              background: "#081017",
-              border: "1px solid #1e3347",
+              background: "#ffffff",
+              border: "1px solid #cbd5e1",
               borderRadius: "8px",
               padding: "12px",
               display: "flex",
@@ -288,13 +293,13 @@ export function AdminUsersManager({
                 onChange={(e) => {
                   const role = e.target.value as CanonicalRole;
                   setGrants((prev) =>
-                    prev.map((item, i) => (i === idx ? { ...item, role } : item)),
+                    prev.map((item, i) => (i === idx ? { ...emptyGrant(leagues,["Organization Admin","Platform Super Admin"].includes(role) ? undefined : item.leagueId||filterLeague), role } : item)),
                   );
                 }}
                 style={{
                   flex: 1,
                   minWidth: "180px",
-                  background: "#13232e",
+                  background: "#f8fafc",
                   border: "1px solid var(--line)",
                   borderRadius: "6px",
                   padding: "7px 10px",
@@ -317,7 +322,7 @@ export function AdminUsersManager({
                   fontSize: "11px",
                   padding: "5px 10px",
                   background: "rgba(239, 68, 68, 0.14)",
-                  color: "#f87171",
+                  color: "#b42318",
                   border: "1px solid rgba(239, 68, 68, 0.3)",
                 }}
               >
@@ -330,113 +335,29 @@ export function AdminUsersManager({
             </div>
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
-              {needsOrg && (
-                <input
-                  type="text"
-                  placeholder="Organization name (required)"
-                  value={g.organization || ""}
-                  onChange={(e) =>
-                    setGrants((prev) =>
-                      prev.map((item, i) =>
-                        i === idx ? { ...item, organization: e.target.value } : item,
-                      ),
-                    )
-                  }
-                  style={{
-                    background: "#13232e",
-                    border: "1px solid var(--line)",
-                    borderRadius: "6px",
-                    padding: "6px 10px",
-                    color: "var(--text)",
-                    fontSize: "12.5px",
-                  }}
-                />
-              )}
-
-              {needsLeague && (
-                <select
-                  value={g.leagueId || ""}
-                  onChange={(e) => {
-                    const selected = leagues.find((l) => l.id === e.target.value);
-                    setGrants((prev) =>
-                      prev.map((item, i) =>
-                        i === idx
-                          ? {
-                              ...item,
-                              leagueId: selected?.id || "",
-                              leagueName: selected?.name || "",
-                            }
-                          : item,
-                      ),
-                    );
-                  }}
-                  style={{
-                    background: "#13232e",
-                    border: "1px solid var(--line)",
-                    borderRadius: "6px",
-                    padding: "6px 10px",
-                    color: "var(--text)",
-                    fontSize: "12.5px",
-                  }}
-                >
-                  <option value="">Select league…</option>
-                  {leagues.map((lg) => (
-                    <option key={lg.id} value={lg.id}>
-                      {lg.name}
-                    </option>
-                  ))}
-                </select>
-              )}
-
-              {needsTeam && (
-                <input
-                  type="text"
-                  placeholder="Team name or entry ID (required)"
-                  value={g.teamName || ""}
-                  onChange={(e) =>
-                    setGrants((prev) =>
-                      prev.map((item, i) =>
-                        i === idx
-                          ? { ...item, teamName: e.target.value, teamEntryId: e.target.value }
-                          : item,
-                      ),
-                    )
-                  }
-                  style={{
-                    background: "#13232e",
-                    border: "1px solid var(--line)",
-                    borderRadius: "6px",
-                    padding: "6px 10px",
-                    color: "var(--text)",
-                    fontSize: "12.5px",
-                  }}
-                />
-              )}
-
-              {needsGame && (
-                <input
-                  type="text"
-                  placeholder="Assigned game ID / label"
-                  value={g.gameLabel || g.gameId || ""}
-                  onChange={(e) =>
-                    setGrants((prev) =>
-                      prev.map((item, i) =>
-                        i === idx
-                          ? { ...item, gameId: e.target.value, gameLabel: e.target.value }
-                          : item,
-                      ),
-                    )
-                  }
-                  style={{
-                    background: "#13232e",
-                    border: "1px solid var(--line)",
-                    borderRadius: "6px",
-                    padding: "6px 10px",
-                    color: "var(--text)",
-                    fontSize: "12.5px",
-                  }}
-                />
-              )}
+              {needsOrg && <label>Organization<select required value={g.organization||""} onChange={e=>update({organization:e.target.value})}>
+                <option value="">Choose organization</option>
+                {options.organizations.map(org=><option key={org.id}>{org.name}</option>)}
+              </select></label>}
+              {needsLeague && <label>League<select required={g.role!=="Player"} value={g.leagueId||""} onChange={e=>update({
+                leagueId:e.target.value,leagueName:leagues.find(l=>l.id===e.target.value)?.name||"",
+                teamEntryId:"",teamName:"",gameId:"",gameLabel:"",
+              })}>
+                <option value="">Choose league</option>
+                {leagues.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}
+              </select></label>}
+              {g.role==="League Admin" && <p>Permitted modules · Scheduling only</p>}
+              {needsTeam && <label>Team and season
+                <input required list={"teams-"+idx} placeholder="Search by team or season" value={g.teamName||""} onChange={e=>{
+                  const team=options.teams.find(t=>t.league===g.leagueId && t.label===e.target.value);
+                  update({teamEntryId:team?.id||"",teamName:e.target.value});
+                }}/>
+                <datalist id={"teams-"+idx}>{options.teams.filter(t=>t.league===g.leagueId).map(t=><option value={t.label} key={t.id}/>)}</datalist>
+              </label>}
+              {needsGame && <label>Game<select required value={g.gameId||""} onChange={e=>update({gameId:e.target.value,gameLabel:options.games.find(o=>o.id===e.target.value)?.label})}>
+                <option value="">Choose game</option>
+                {options.games.filter(o=>o.league===g.leagueId).map(o=><option key={o.id} value={o.id}>{o.label}</option>)}
+              </select></label>}
 
               <input
                 type="date"
@@ -450,7 +371,7 @@ export function AdminUsersManager({
                   )
                 }
                 style={{
-                  background: "#13232e",
+                  background: "#f8fafc",
                   border: "1px solid var(--line)",
                   borderRadius: "6px",
                   padding: "6px 10px",
@@ -465,7 +386,7 @@ export function AdminUsersManager({
 
       <button
         type="button"
-        onClick={() => setGrants((prev) => [...prev, emptyGrant(leagues)])}
+        onClick={() => setGrants((prev) => [...prev, emptyGrant(leagues,filterLeague)])}
         className="button button-sm button-outline"
         style={{ alignSelf: "flex-start", fontSize: "12px" }}
       >
@@ -479,7 +400,7 @@ export function AdminUsersManager({
       className="panel"
       style={{
         padding: "24px",
-        background: "#0d1b24",
+        background: "#ffffff",
         border: "1px solid var(--line)",
         borderRadius: "12px",
         marginTop: "24px",
@@ -508,8 +429,8 @@ export function AdminUsersManager({
             padding: "10px 14px",
             borderRadius: "8px",
             background: "rgba(239, 68, 68, 0.14)",
-            border: "1px solid #f87171",
-            color: "#f87171",
+            border: "1px solid #b42318",
+            color: "#b42318",
             fontSize: "13px",
             fontWeight: 600,
           }}
@@ -566,7 +487,7 @@ export function AdminUsersManager({
             style={{
               width: "auto",
               minWidth: "150px",
-              background: "#13232e",
+              background: "#f8fafc",
               border: "1px solid var(--line)",
               borderRadius: "6px",
               padding: "7px 12px",
@@ -588,7 +509,7 @@ export function AdminUsersManager({
             style={{
               width: "auto",
               minWidth: "150px",
-              background: "#13232e",
+              background: "#f8fafc",
               border: "1px solid var(--line)",
               borderRadius: "6px",
               padding: "7px 12px",
@@ -610,7 +531,7 @@ export function AdminUsersManager({
             style={{
               width: "auto",
               minWidth: "170px",
-              background: "#13232e",
+              background: "#f8fafc",
               border: "1px solid var(--line)",
               borderRadius: "6px",
               padding: "7px 12px",
@@ -633,7 +554,7 @@ export function AdminUsersManager({
           style={{
             width: "auto",
             flex: "1 1 240px",
-            background: "#13232e",
+            background: "#f8fafc",
             border: "1px solid var(--line)",
             borderRadius: "6px",
             padding: "7px 14px",
@@ -693,6 +614,7 @@ export function AdminUsersManager({
                     <td>
                       <div style={{ display: "flex", flexDirection: "column" }}>
                         <strong style={{ color: "var(--text)" }}>{usr.name}</strong>
+                        {usr.linkedMemberships?.map(m=><small key={m}>Membership · {m}</small>)}
                         <span style={{ fontSize: "12px", color: "var(--muted)" }}>{usr.email}</span>
                       </div>
                     </td>
@@ -749,7 +671,7 @@ export function AdminUsersManager({
                                   : "rgba(239, 68, 68, 0.2)",
                             color:
                               usr.accountStatus === "Active"
-                                ? "#10b981"
+                                ? "#087548"
                                 : usr.accountStatus === "Invited"
                                   ? "#f59e0b"
                                   : "#ef4444",
@@ -758,7 +680,7 @@ export function AdminUsersManager({
                           {usr.accountStatus}
                         </span>
                         {usr.inviteExpired && (
-                          <span style={{ fontSize: "10.5px", color: "#f87171" }}>
+                          <span style={{ fontSize: "10.5px", color: "#b42318" }}>
                             {usr.inviteRevoked ? "Invite revoked" : "Invite expired"}
                           </span>
                         )}
@@ -798,8 +720,8 @@ export function AdminUsersManager({
                               position: "absolute",
                               right: 0,
                               top: "calc(100% + 6px)",
-                              background: "#0c1822",
-                              border: "1px solid #1e3347",
+                              background: "#ffffff",
+                              border: "1px solid #cbd5e1",
                               borderRadius: "10px",
                               padding: "8px",
                               zIndex: 60,
@@ -942,7 +864,7 @@ export function AdminUsersManager({
         >
           <div
             style={{
-              background: "#0d1b24",
+              background: "#ffffff",
               border: "1px solid var(--line)",
               borderRadius: "14px",
               padding: "24px",
@@ -959,7 +881,7 @@ export function AdminUsersManager({
                 onClick={() => setIsInviteOpen(false)}
                 style={{ background: "none", border: "none", color: "var(--muted)", fontSize: "20px", cursor: "pointer" }}
               >
-                ✕
+                Close
               </button>
             </div>
             <p style={{ fontSize: "12px", color: "var(--muted)", margin: "0 0 14px" }}>
@@ -976,7 +898,7 @@ export function AdminUsersManager({
                     onChange={(e) => setInviteName(e.target.value)}
                     style={{
                       width: "100%",
-                      background: "#13232e",
+                      background: "#f8fafc",
                       border: "1px solid var(--line)",
                       borderRadius: "6px",
                       padding: "8px 12px",
@@ -994,7 +916,7 @@ export function AdminUsersManager({
                     onChange={(e) => setInviteEmail(e.target.value)}
                     style={{
                       width: "100%",
-                      background: "#13232e",
+                      background: "#f8fafc",
                       border: "1px solid var(--line)",
                       borderRadius: "6px",
                       padding: "8px 12px",
@@ -1010,10 +932,13 @@ export function AdminUsersManager({
                   Role Assignments
                 </span>
                 {renderGrantEditor(inviteGrants, setInviteGrants)}
+                <section aria-live="polite"><strong>{inviteEmail || "Recipient"}</strong>
+                  {inviteGrants.map((g,i)=><p key={i}>{g.role} · {formatGrantScope(g)}</p>)}
+                </section>
               </div>
 
               <label>
-                <span style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "4px" }}>Reason (for Access History)</span>
+                <span style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "4px" }}>Reason for change</span>
                 <input
                   type="text"
                   placeholder="e.g. Assigned league commissioner for 2026 season"
@@ -1021,7 +946,7 @@ export function AdminUsersManager({
                   onChange={(e) => setInviteReason(e.target.value)}
                   style={{
                     width: "100%",
-                    background: "#13232e",
+                    background: "#f8fafc",
                     border: "1px solid var(--line)",
                     borderRadius: "6px",
                     padding: "8px 12px",
@@ -1061,7 +986,7 @@ export function AdminUsersManager({
         >
           <div
             style={{
-              background: "#0d1b24",
+              background: "#ffffff",
               border: "1px solid var(--line)",
               borderRadius: "14px",
               padding: "24px",
@@ -1080,7 +1005,7 @@ export function AdminUsersManager({
                 onClick={() => setEditingUser(null)}
                 style={{ background: "none", border: "none", color: "var(--muted)", fontSize: "20px", cursor: "pointer" }}
               >
-                ✕
+                Close
               </button>
             </div>
             <form onSubmit={handleEditSubmit} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
@@ -1093,7 +1018,7 @@ export function AdminUsersManager({
                   onChange={(e) => setEditName(e.target.value)}
                   style={{
                     width: "100%",
-                    background: "#13232e",
+                    background: "#f8fafc",
                     border: "1px solid var(--line)",
                     borderRadius: "6px",
                     padding: "8px 12px",
@@ -1111,7 +1036,7 @@ export function AdminUsersManager({
               </div>
 
               <label>
-                <span style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "4px" }}>Reason (for Access History)</span>
+                <span style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "4px" }}>Reason for change</span>
                 <input
                   type="text"
                   placeholder="Why is this access changing?"
@@ -1119,7 +1044,7 @@ export function AdminUsersManager({
                   onChange={(e) => setEditReason(e.target.value)}
                   style={{
                     width: "100%",
-                    background: "#13232e",
+                    background: "#f8fafc",
                     border: "1px solid var(--line)",
                     borderRadius: "6px",
                     padding: "8px 12px",

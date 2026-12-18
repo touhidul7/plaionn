@@ -1,0 +1,19 @@
+Harbour Shift | 17 December 2026 | local PGlite | synthetic data only
+Pre-fix baseline only. See README.md for the 18–19 December retest results.
+
+15 B06 can change A lineup rows => 1
+15 B06 can record own payment rejected ACCESS_REQUIRED
+06 suspension active => true
+06 G09 suspended B05 lineup rows accepted => 1
+19 anonymous can read synthetic note => true
+25 G09 cancelled, B05 still suspended => true
+25 G09 completed, B05 still suspended => true
+06 G11 B05 still suspended => true
+27 historical G01 A08 jersey => 8
+27 A08 after renumbering stats => {"goals":6,"assists":1,"penalty_minutes":0}
+23 D12 appearances => 2
+23 D12 SF2 lineup rows accepted => 1
+23 D12 eligible to score => true
+11 final high seed => Canal Dogs
+11 submit 2-2 final as shootout rejected RESULT_DECISION_SCORE_MISMATCH
+22 manually change SF1 winner after F01 starts => true

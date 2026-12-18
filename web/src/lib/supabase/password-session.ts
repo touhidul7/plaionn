@@ -8,29 +8,35 @@ export const PASSWORD_LINK_ERROR =
 export async function establishPasswordSession(
   auth: SupabaseClient["auth"],
   href: string,
-): Promise<void> {
+): Promise<string> {
   const url = new URL(href);
   const hash = new URLSearchParams(url.hash.slice(1));
-  if (hash.has("error") || hash.has("error_code") || url.searchParams.has("error")) {
+  const query = url.searchParams;
+  if ([hash, query].some(params => params.has("error") || params.has("error_code"))) {
     throw new Error(PASSWORD_LINK_ERROR);
   }
 
-  const access_token = hash.get("access_token");
-  const refresh_token = hash.get("refresh_token");
-  if (access_token && refresh_token) {
+  if (hash.has("access_token") || hash.has("refresh_token")) {
+    const access_token = hash.get("access_token");
+    const refresh_token = hash.get("refresh_token");
+    if (!access_token || !refresh_token || query.has("code")) throw new Error(PASSWORD_LINK_ERROR);
     const { data, error } = await auth.setSession({ access_token, refresh_token });
     if (error || !data.session) throw new Error(PASSWORD_LINK_ERROR);
-    return;
+    return data.session.user.id;
   }
 
-  const code = url.searchParams.get("code");
-  if (code) {
-    const { data, error } = await auth.exchangeCodeForSession(code);
-    if (error || !data.session) throw new Error(PASSWORD_LINK_ERROR);
-    return;
+  if (query.has("code")) {
+    if (!query.get("code")) throw new Error(PASSWORD_LINK_ERROR);
+    // The browser client exchanges PKCE codes during initialization and removes
+    // the code from the URL on success. Never exchange a one-use code twice.
+    if (auth.initialize && (await auth.initialize()).error) throw new Error(PASSWORD_LINK_ERROR);
+    if (typeof window !== "undefined" && new URL(window.location.href).searchParams.has("code")) {
+      throw new Error(PASSWORD_LINK_ERROR);
+    }
   }
 
   // getSession checks existing cookie/memory session
   const { data, error } = await auth.getSession();
   if (error || !data.session) throw new Error(PASSWORD_LINK_ERROR);
+  return data.session.user.id;
 }

@@ -1,3 +1,4 @@
+import {captureInvite,testMode} from "@/lib/test-mode";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { createServiceClient, findAuthUser, getAdminAccess } from "@/lib/supabase/admin";
@@ -19,9 +20,9 @@ const grantSchema = z.object({
   leagueId: z.string().trim().max(120).nullable().optional(),
   leagueName: z.string().trim().max(120).nullable().optional(),
   teamEntryId: z.string().trim().max(120).nullable().optional(),
-  teamName: z.string().trim().max(120).nullable().optional(),
+  teamName: z.string().trim().max(400).nullable().optional(),
   gameId: z.string().trim().max(120).nullable().optional(),
-  gameLabel: z.string().trim().max(120).nullable().optional(),
+  gameLabel: z.string().trim().max(500).nullable().optional(),
   expiresAt: z.string().trim().max(60).nullable().optional(),
 });
 
@@ -62,39 +63,40 @@ async function authorize() {
   return { access, denied: null };
 }
 
-function validateGrantScope(grant: UserRoleGrant): string | null {
-  if (grant.role === "Platform Super Admin" || grant.role === "Player") return null;
-  if (grant.role === "Organization Admin" && !grant.organization?.trim()) {
-    return "Organization Admin requires an organization.";
+async function validateGrantScope(grant: UserRoleGrant): Promise<string | null> {
+  const db=createServiceClient();
+  if (grant.role==="Platform Super Admin") return null;
+  if (grant.role==="Organization Admin") {
+    const {data}=await db.from("network_organizations").select("name").eq("name",grant.organization||"").single();
+    return data ? null : "Choose an organization.";
   }
-  if (
-    ["Commissioner", "League Admin", "Finance Manager"].includes(grant.role) &&
-    !grant.leagueId?.trim() &&
-    !grant.leagueName?.trim()
-  ) {
-    return `${grant.role} requires a league.`;
+  if (grant.role==="Player" && !grant.leagueId) return null;
+  const {data:league}=await db.from("leagues").select("name").eq("id",grant.leagueId||"").single();
+  if (!league) return "Choose a league.";
+  grant.leagueName=league.name;
+  if (grant.role==="Team Manager") {
+    const {data}=await db.from("team_entries").select("id").eq("league_id",grant.leagueId).eq("id",grant.teamEntryId||"").single();
+    if (!data) return "Choose a team in this league and season.";
   }
-  if (grant.role === "Team Manager" && !grant.teamEntryId?.trim() && !grant.teamName?.trim()) {
-    return "Team Manager requires a team.";
-  }
-  if (
-    ["Referee", "Timekeeper"].includes(grant.role) &&
-    !grant.gameId?.trim() &&
-    !grant.gameLabel?.trim() &&
-    !grant.leagueId?.trim() &&
-    !grant.leagueName?.trim()
-  ) {
-    return `${grant.role} requires an assigned game or league.`;
+  if (grant.role==="Referee" || grant.role==="Timekeeper") {
+    const {data}=await db.from("games").select("id").eq("league_id",grant.leagueId).eq("id",grant.gameId||"").single();
+    if (!data) return "Choose a game in this league.";
   }
   return null;
 }
 
+async function sandboxLeague(grants:UserRoleGrant[]) {
+  const ids=[...new Set(grants.flatMap(g=>g.leagueId?[g.leagueId]:[]))];
+  for(const id of ids) if(await testMode(id)) return id;
+  return null;
+}
+
 function deriveUserGrants(
-  user: { id: string; email?: string | null; user_metadata?: Record<string, unknown> },
+  user: { id: string; email?: string | null; app_metadata?:Record<string,unknown>; user_metadata?: Record<string, unknown> },
   memberships: { user_id: string; league_id: string; role: string; leagues?: unknown }[],
 ): UserRoleGrant[] {
-  const metaGrants = Array.isArray(user.user_metadata?.grants)
-    ? (user.user_metadata.grants as UserRoleGrant[])
+  const metaGrants = Array.isArray(user.app_metadata?.grants)
+    ? (user.app_metadata.grants as UserRoleGrant[])
     : [];
   if (metaGrants.length > 0) {
     return metaGrants.map((g) => ({
@@ -104,7 +106,7 @@ function deriveUserGrants(
   }
 
   const email = (user.email || "").toLowerCase();
-  const metaRole = String(user.user_metadata?.role || "").toLowerCase();
+  const metaRole = String(user.app_metadata?.role || "").toLowerCase();
   const isSuper =
     email === "admin@plaionn.com" ||
     email === "shadhin@plaionn.com" ||
@@ -129,8 +131,8 @@ function deriveUserGrants(
     });
   }
 
-  if (user.user_metadata?.role) {
-    const normalized = normalizeRoleLabel(String(user.user_metadata.role));
+  if (user.app_metadata?.role) {
+    const normalized = normalizeRoleLabel(String(user.app_metadata.role));
     const scope = user.user_metadata?.scope ? String(user.user_metadata.scope) : null;
     return [
       {
@@ -148,27 +150,15 @@ function deriveUserGrants(
 async function syncLeagueMemberships(
   db: ReturnType<typeof createServiceClient>,
   userId: string,
+  previous: UserRoleGrant[],
   grants: UserRoleGrant[],
 ) {
-  await db.from("league_memberships").delete().eq("user_id", userId);
-  const rows: { user_id: string; league_id: string; role: string }[] = [];
-  for (const g of grants) {
-    if (!g.leagueId) continue;
-    const dbRole =
-      g.role === "Commissioner"
-        ? "commissioner"
-        : g.role === "League Admin"
-          ? "league_admin"
-          : g.role === "Finance Manager"
-            ? "finance_manager"
-            : null;
-    if (dbRole) {
-      rows.push({ user_id: userId, league_id: g.leagueId, role: dbRole });
-    }
-  }
-  if (rows.length > 0) {
-    await db.from("league_memberships").upsert(rows);
-  }
+  const { error } = await db.rpc("sync_admin_memberships", {
+    target_user: userId,
+    previous_grants: previous,
+    desired_grants: grants.filter(g => !g.expiresAt || Date.parse(g.expiresAt) > Date.now()),
+  });
+  if (error) throw error;
 }
 
 async function logAccessHistory(
@@ -239,6 +229,19 @@ export async function GET() {
         .limit(100),
     ]);
 
+    const [orgs,entries,games,players]=await Promise.all([
+      db.from("network_organizations").select("id,name").order("name"),
+      db.from("team_entries").select("id,league_id,teams(name),divisions(name,seasons(name))"),
+      db.from("games").select("id,league_id,starts_at,home_entry_id,away_entry_id,rinks(name,venues(name,time_zone))").order("starts_at"),
+      db.from("players").select("owner_user_id,roster_memberships(team_entries(teams(name),divisions(seasons(name)),leagues(name)))").not("owner_user_id","is",null),
+    ]);
+    const teams=(entries.data||[]).map((t:any)=>({id:t.id,league:t.league_id,season:t.divisions?.seasons?.name,
+      name:t.teams?.name,label:[t.teams?.name,t.divisions?.name,t.divisions?.seasons?.name].join(" · ")}));
+    const options={organizations:orgs.data||[],teams,games:(games.data||[]).map((g:any)=>{
+      const team=(id:string)=>teams.find(t=>t.id===id)?.name;
+      return {id:g.id,league:g.league_id,label:[new Date(g.starts_at).toLocaleString("en-CA",{timeZone:g.rinks?.venues?.time_zone}),
+        team(g.home_entry_id)+" vs "+team(g.away_entry_id),g.rinks?.venues?.name,g.rinks?.name].join(" · ")};
+    })};
     const users = [];
     for (let page = 1; ; page++) {
       const { data, error } = await db.auth.admin.listUsers({ page, perPage: 100 });
@@ -262,6 +265,10 @@ export async function GET() {
           email: user.email ?? "",
           name: user.user_metadata?.display_name || user.email?.split("@")[0] || "User",
           grants,
+          linkedMemberships:players.data?.find(p=>p.owner_user_id===user.id)?.roster_memberships?.map((r:any)=>{
+            const t=r.team_entries;
+            return [t?.leagues?.name,t?.divisions?.seasons?.name,t?.teams?.name].join(" · ");
+          }) || [],
           rolesSummary: grants.length > 0 ? grants.map((g) => g.role) : [],
           accessSummary: grants.length > 0 ? grants.map(formatGrantScope) : ["No access assigned"],
           accountStatus,
@@ -287,7 +294,7 @@ export async function GET() {
     return NextResponse.json({
       success: true,
       users,
-      leagues: leagues || [],
+      leagues: leagues || [],options,
       accessHistory,
     });
   } catch {
@@ -307,17 +314,26 @@ export async function POST(request: NextRequest) {
     const { name, email, grants, reason } = parsed.data;
 
     for (const g of grants) {
-      const scopeErr = validateGrantScope(g);
+      const scopeErr = await validateGrantScope(g);
       if (scopeErr) {
         return NextResponse.json({ success: false, message: scopeErr }, { status: 400 });
       }
     }
 
     const db = createServiceClient();
+    const testLeague=await sandboxLeague(grants);
+    if(testLeague && grants.some(g=>g.leagueId!==testLeague || ["Platform Super Admin","Organization Admin"].includes(g.role)))
+      return NextResponse.json({success:false,message:"Assign sandbox roles separately."},{status:400});
     const existing = await findAuthUser(email);
+    if (testLeague && existing && !existing.app_metadata?.sandbox) {
+      return NextResponse.json({success:false,message:"Choose a separate test account for this sandbox."},{status:409});
+    }
+    if (existing?.app_metadata?.sandbox && !testLeague) {
+      return NextResponse.json({success:false,message:"Test accounts require a sandbox league."},{status:409});
+    }
 
     let targetUser = existing;
-    const previousGrants = existing ? deriveUserGrants(existing, []) : [];
+    const previousGrants = existing ? deriveUserGrants(existing, (await db.from("league_memberships").select("user_id,league_id,role,leagues(name)").eq("user_id",existing.id)).data||[]) : [];
     const mergedGrants: UserRoleGrant[] = existing
       ? [
           ...previousGrants,
@@ -335,6 +351,11 @@ export async function POST(request: NextRequest) {
         ]
       : grants;
 
+    if (!targetUser && testLeague) {
+      const {data,error}=await db.auth.admin.createUser({email,app_metadata:{sandbox:true},user_metadata:{display_name:name,grants:mergedGrants}});
+      if(error || !data.user) return NextResponse.json({success:false,message:"Unable to create the test user."},{status:409});
+      targetUser=data.user;
+    }
     if (!targetUser) {
       const inviteResult = await db.auth.admin.inviteUserByEmail(email, {
         redirectTo: `${request.nextUrl.origin}/reset-password`,
@@ -386,7 +407,10 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    await syncLeagueMemberships(db, targetUser.id, mergedGrants);
+    if(testLeague) await captureInvite(testLeague,email,mergedGrants.map(g=>g.role+" · "+formatGrantScope(g)).join(", "));
+    const {error: grantError} = await db.auth.admin.updateUserById(targetUser.id,{app_metadata:{...targetUser.app_metadata,grants:mergedGrants}});
+    if (grantError) throw grantError;
+    await syncLeagueMemberships(db, targetUser.id, previousGrants, mergedGrants);
     await logAccessHistory(db, {
       actorId: access.user.id,
       actorEmail: access.user.email || "admin",
@@ -400,7 +424,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      message: existing
+      message: testLeague ? "Invitation saved in the test inbox." : existing
         ? `Added access to existing account for ${email}.`
         : `Invitation sent to ${email}.`,
     });
@@ -426,7 +450,7 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ success: false, message: "User not found." }, { status: 404 });
     }
     const target = userLookup.user;
-    const previousGrants = deriveUserGrants(target, []);
+    const previousGrants = deriveUserGrants(target,(await db.from("league_memberships").select("user_id,league_id,role,leagues(name)").eq("user_id",id)).data||[]);
     const prevSummary = previousGrants.map((g) => `${g.role} (${formatGrantScope(g)})`).join("; ") || "No access assigned";
 
     let nextGrants = previousGrants;
@@ -438,8 +462,15 @@ export async function PUT(request: NextRequest) {
         return NextResponse.json({ success: false, message: "Grants list is required." }, { status: 400 });
       }
       for (const g of grants) {
-        const scopeErr = validateGrantScope(g);
+        const scopeErr = await validateGrantScope(g);
         if (scopeErr) return NextResponse.json({ success: false, message: scopeErr }, { status: 400 });
+      }
+      for (const grant of grants) {
+        const globalRole = grant.role === "Platform Super Admin" || grant.role === "Organization Admin";
+        const sandbox = grant.leagueId ? await testMode(grant.leagueId) : false;
+        if (sandbox !== Boolean(target.app_metadata?.sandbox) || (sandbox && globalRole)) {
+          return NextResponse.json({success:false,message:"Keep test accounts and live assignments separate."},{status:400});
+        }
       }
       const hadSuper = previousGrants.some((g) => g.role === "Platform Super Admin");
       const hasSuper = grants.some((g) => g.role === "Platform Super Admin");
@@ -461,7 +492,9 @@ export async function PUT(request: NextRequest) {
       };
       msg = `Updated access for ${target.email}.`;
     } else if (action === "resend_invite") {
-      await db.auth.resetPasswordForEmail(target.email || "", {
+      const testLeague=await sandboxLeague(previousGrants);
+      if(testLeague) await captureInvite(testLeague,target.email||"","Invitation reminder");
+      else if(!target.app_metadata?.sandbox) await db.auth.resetPasswordForEmail(target.email || "", {
         redirectTo: `${request.nextUrl.origin}/reset-password`,
       });
       nextMeta = {
@@ -469,7 +502,7 @@ export async function PUT(request: NextRequest) {
         invited_at: new Date().toISOString(),
         invite_revoked: false,
       };
-      msg = `Invitation re-sent to ${target.email}.`;
+      msg = testLeague ? "Reminder saved in test inbox." : `Invitation re-sent to ${target.email}.`;
     } else if (action === "revoke_invite") {
       nextGrants = [];
       nextMeta = {
@@ -517,9 +550,12 @@ export async function PUT(request: NextRequest) {
     }
 
     if (action !== "deactivate_account" && action !== "reactivate_account") {
-      await db.auth.admin.updateUserById(target.id, { user_metadata: nextMeta });
+      const {error} = await db.auth.admin.updateUserById(target.id, { user_metadata: nextMeta,app_metadata:{...target.app_metadata,grants:nextGrants} });
+      if (error) throw error;
     }
-    await syncLeagueMemberships(db, target.id, nextGrants);
+    if (["edit_access", "revoke_invite", "remove_from_league"].includes(action)) {
+      await syncLeagueMemberships(db, target.id, previousGrants, nextGrants);
+    }
 
     await logAccessHistory(db, {
       actorId: access.user.id,

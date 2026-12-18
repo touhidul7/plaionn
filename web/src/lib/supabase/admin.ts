@@ -27,13 +27,13 @@ export async function getAdminAccess() {
   if (!user) return { user, supabase, ...resolveAdminPermissions(null, null, []) };
 
   const userEmail = (user.email || "").toLowerCase().trim();
-  const metadataRole = (user.user_metadata?.role || "").toLowerCase().trim();
+  const metadataRole = (user.app_metadata?.role || "").toLowerCase().trim();
   const isDeactivated =
     Boolean(user.user_metadata?.deactivated) ||
     Boolean((user as unknown as { banned_until?: string | null }).banned_until && Date.parse((user as unknown as { banned_until?: string }).banned_until || "") > Date.now());
 
-  const grants: UserRoleGrant[] = Array.isArray(user.user_metadata?.grants)
-    ? (user.user_metadata.grants as UserRoleGrant[])
+  const grants: UserRoleGrant[] = Array.isArray(user.app_metadata?.grants)
+    ? (user.app_metadata.grants as UserRoleGrant[])
     : [];
 
   const isExplicitSuperAdmin =
@@ -69,7 +69,8 @@ export async function getAdminAccess() {
     }
   }
 
-  const platformRole = isSuper ? "super_admin" : null;
+  const {data:platform}=await supabase.from("platform_administrators").select("role").eq("user_id",user.id).maybeSingle();
+  const platformRole = platform?.role || (isSuper ? "super_admin" : null);
   return {
     user,
     supabase,
@@ -90,7 +91,7 @@ export async function listAdminLeagues(access: Awaited<ReturnType<typeof getAdmi
   try {
     const { data: leagues, error } = await db
       .from("leagues")
-      .select("id,name,created_at")
+      .select("id,name,created_at,sandbox,primary_host,host_verified")
       .order("created_at", { ascending: false });
 
     if (error || !leagues) return [];
@@ -102,8 +103,8 @@ export async function listAdminLeagues(access: Awaited<ReturnType<typeof getAdmi
 
     const [{ data: seasons }, { data: entries }, { data: teams }, { data: memberships }, { data: metaRows }] =
       await Promise.all([
-        db.from("seasons").select("id,league_id,name").order("created_at", { ascending: false }),
-        db.from("team_entries").select("id,league_id,season_id"),
+        db.from("seasons").select("id,league_id,name").order("name", { ascending: false }),
+        db.from("team_entries").select("id,league_id,divisions(season_id)"),
         db.from("teams").select("league_id,id"),
         db.from("league_memberships").select("league_id,user_id,role").eq("role", "commissioner"),
         db
@@ -124,8 +125,12 @@ export async function listAdminLeagues(access: Awaited<ReturnType<typeof getAdmi
 
     let userMap = new Map<string, string>();
     try {
-      const { data: usersData } = await db.auth.admin.listUsers({ perPage: 100 });
-      userMap = new Map((usersData?.users || []).map((u) => [u.id, u.email || ""]));
+      for (let page=1; ;page++) {
+        const {data,error}=await db.auth.admin.listUsers({page,perPage:100});
+        if(error) break;
+        for(const user of data.users) userMap.set(user.id,user.email||"");
+        if(data.users.length<100) break;
+      }
     } catch {
       // Ignored if listUsers is not permitted
     }
@@ -137,17 +142,17 @@ export async function listAdminLeagues(access: Awaited<ReturnType<typeof getAdmi
         .slice(0, 10);
       const fallbackSubdomain = `${slug || "league"}.plaionn.brittosoft.online`;
       const meta = metaByLeague.get(lg.id) || {};
-      const domain = meta.primaryDomain || fallbackSubdomain;
+      const domain = lg.primary_host || meta.primaryDomain || fallbackSubdomain;
       const currentSeason = seasons?.find((s) => s.league_id === lg.id);
       const season = currentSeason?.name || "Winter 2026";
       const seasonEntries = currentSeason
-        ? (entries || []).filter((e) => e.league_id === lg.id && e.season_id === currentSeason.id)
+        ? (entries || []).filter((e) => e.league_id === lg.id && (e.divisions as any)?.season_id === currentSeason.id)
         : (entries || []).filter((e) => e.league_id === lg.id);
       const totalLeagueTeams = (teams || []).filter((t) => t.league_id === lg.id).length;
       const teamCount = seasonEntries.length > 0 ? seasonEntries.length : totalLeagueTeams;
       const excludedTeamsCount = Math.max(0, totalLeagueTeams - seasonEntries.length);
       const commUserId = memberships?.find((m) => m.league_id === lg.id)?.user_id;
-      const commissioner = (commUserId ? userMap.get(commUserId) : null) || "commissioner";
+      const commissioner = (commUserId ? userMap.get(commUserId) : null) || "Unconfirmed";
 
       return {
         id: lg.id,
@@ -156,7 +161,9 @@ export async function listAdminLeagues(access: Awaited<ReturnType<typeof getAdmi
         fallbackSubdomain,
         season,
         commissioner,
-        status: meta.status || (lg.name.toLowerCase().includes("demo") ? "Demo" : "Active"),
+        sandbox: Boolean(lg.sandbox),
+        verified: Boolean(lg.host_verified),
+        status: lg.sandbox ? "Demo" : meta.status || (lg.name.toLowerCase().includes("demo") ? "Demo" : "Active"),
         operatorType: meta.operatorType || "Internal",
         teams: teamCount,
         excludedTeamsCount,

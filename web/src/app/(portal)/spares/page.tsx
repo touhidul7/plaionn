@@ -17,7 +17,7 @@ export default async function SparesPage() {
     try {
       const { createServiceClient } = await import("@/lib/supabase/admin");
       dbClient = createServiceClient();
-      const { data: allLeagues } = await dbClient.from("leagues").select("id");
+      const { data: allLeagues } = await dbClient.from("leagues").select("id").eq("sandbox",false);
       if (allLeagues && allLeagues.length > 0) {
         const sResults = await Promise.all(
           allLeagues.map((lg: { id: string }) =>

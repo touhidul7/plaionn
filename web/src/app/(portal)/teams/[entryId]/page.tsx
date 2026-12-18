@@ -72,7 +72,7 @@ export default async function TeamRosterPage({
   // Check management access
   const access = await getAdminAccess();
   const canManage = Boolean(
-    user && (access.isPlatformAdmin || access.canManageLeague(realLeagueId))
+    user && (access.canManageTeam(entryId,realLeagueId))
   );
 
   // Fetch player stats using public security-definer RPC

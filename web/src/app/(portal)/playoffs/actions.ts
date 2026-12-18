@@ -82,32 +82,19 @@ export async function updateSeriesScoreAction(
 
   const { seriesId, highWins, lowWins, winnerEntryId } = parse.data;
 
-  // Determine series status
-  const isCompleted = winnerEntryId !== null;
-  const status = isCompleted ? "completed" : highWins > 0 || lowWins > 0 ? "in_progress" : "scheduled";
-
-  const { error } = await supabase
-    .from("playoff_series")
-    .update({
-      high_seed_wins: highWins,
-      low_seed_wins: lowWins,
-      winner_entry_id: winnerEntryId,
-      status,
-    })
-    .eq("id", seriesId);
-
+  const isCompleted = Boolean(winnerEntryId);
+  const { error } = await supabase.rpc("save_playoff_series", {
+    target_series: seriesId, high_wins:highWins, low_wins:lowWins, winner:winnerEntryId || null,
+    review_reason: String(formData.get("reviewReason")||"").trim() || null,
+  });
   if (error) {
-    return {
-      success: false,
-      message: error.message || "Failed to update series.",
+    const messages:Record<string,string> = {
+      COMMISSIONER_REVIEW_REQUIRED: "The next game has started. Review the correction and enter a reason.",
+      REVIEW_GAME_SHEET_FIRST: "Correct and independently approve the game sheet before changing the winner.",
+      REOPEN_DOWNSTREAM_RESULT: "The next series is complete. Review its result first.",
+      INVALID_SERIES_SCORE: "Select the winner that matches the recorded wins.",
     };
-  }
-
-  // If winner declared, advance winner
-  if (winnerEntryId) {
-    await supabase.rpc("advance_playoff_series_winner", {
-      target_series: seriesId,
-    });
+    return {success:false,message:messages[error.message] || "Could not update this series. Check commissioner access."};
   }
 
   revalidatePath("/playoffs");
@@ -115,7 +102,7 @@ export async function updateSeriesScoreAction(
 
   return {
     success: true,
-    message: isCompleted ? "Series completed and winner advanced!" : "Series score updated.",
+    message: isCompleted ? "Series winner confirmed." : "Series score updated.",
   };
 }
 

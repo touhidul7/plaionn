@@ -2297,3 +2297,75 @@ nextjs-portal {
 .row-action-menu button.danger-item:hover {
   background: rgba(239, 68, 68, 0.22) !important;
 }
+
+/* League and platform administration. Public club colours stay independent. */
+.admin-light {
+  --text:#182433; --muted:#475569; --line:#dce3eb; --lime:#155bc4;
+  --accent:#155bc4; --panel:#fff; --bg:#fff; --surface:#fff;
+  font-family:system-ui,sans-serif; color-scheme:light; background:white; color:var(--text);
+}
+.admin-light [hidden] {display:none !important}
+.admin-light :is(input,select,textarea,button) {font-family:inherit; min-width:0; max-width:100%}
+.admin-light :is(input,select,textarea) {background:white; color:var(--text); border:1px solid #b7c3d1; padding:9px; border-radius:6px}
+.admin-light :is(input,textarea)::placeholder {color:#627083}
+.admin-light :is(.panel,table,th,td,tr,.admin-mobile-bar,.row-action-menu) {background-color:white; color:var(--text); border-color:var(--line)}
+.admin-light .panel {padding:20px; border:1px solid var(--line); box-shadow:none; background-image:none}
+.admin-light .table th {color:var(--muted); background:#f7f9fc; text-transform:none; letter-spacing:normal}
+.admin-light .table td {padding-block:14px}
+.admin-light .button {background:#fff; border:1px solid #cbd5e1; color:#17447b; border-radius:7px; box-shadow:none}
+.admin-light .button.primary {background:#155bc4 !important; border-color:#155bc4; color:white !important}
+.admin-light .button.primary:hover {background:#124999 !important}
+.admin-light .button:disabled {opacity:.55; cursor:not-allowed}
+.admin-light :focus-visible {outline:3px solid #176bd4; outline-offset:3px}
+.admin-light .test-mode {background:#fff5d7; color:#764506; padding:12px 16px; margin:0 0 16px}
+.admin-light .edit-link {margin-left:8px; text-decoration:underline; font-weight:500}
+.admin-light .league-fields {display:flex; flex-wrap:wrap; gap:12px; align-items:end; margin-block:14px}
+.admin-light .league-fields label {display:grid; gap:5px; flex:1 1 155px; min-width:0}
+.admin-light .payments {overflow-wrap:anywhere; font-size:13px; min-width:0; margin-bottom:1rem}
+.admin-light summary {color:#155bc4; cursor:pointer; font-weight:600}
+.admin-light .payments > div {border-bottom:1px solid var(--line); padding-block:10px}
+.admin-light [role=alert] {color:#a11910}
+.admin-light [style*="position: fixed"] > div:has(form) {max-height:calc(var(--visible-height,100dvh) - 32px) !important; overflow-y:auto; overscroll-behavior:contain}
+@media (max-width:600px) {
+  .admin-light :is(form,.league-fields) [style*="grid-template-columns"] {grid-template-columns:minmax(0,1fr) !important}
+  .admin-light form > div:has(>button[type=submit]), .admin-light [role=dialog]:not([data-modal]) > div > div:last-child {
+    background:white; padding:10px 0; position:sticky; bottom:0; z-index:3; flex-wrap:wrap; border-top:1px solid var(--line)
+  }
+  .admin-light form :is(input,select,textarea) {font-size:16px !important; scroll-margin-block:64px}
+  .admin-light .admin-header-inner {gap:8px !important; flex-wrap:wrap !important}
+  .admin-light .admin-header-actions {flex-wrap:wrap; max-width:100%}
+}
+
+.admin-light, .admin-light * {font-family:system-ui,sans-serif !important}
+.admin-light [style*="position: fixed"] > div:has(form) {scroll-padding-bottom:80px}
+.admin-light .admin-header-inner span {min-width:0; overflow-wrap:anywhere}
+.admin-light :is(.admin-nav-inner,.admin-header-inner) button:focus-visible {outline-offset:-3px}
+
+@media (max-width:600px) {
+  .admin-light .admin-header-inner > div {max-width:100%}
+  .admin-light [data-modal] > div {padding:16px !important}
+  .admin-light [data-modal] form > div:has(>button[type=submit]) {bottom:-16px; padding-bottom:12px}
+  .admin-light [data-modal] form :focus {scroll-margin-bottom:110px}
+}
+
+.admin-light .payments {grid-column:1/-1}
+
+.admin-light :is(.result-review,.play-entry) :is(input,select) {
+  color:#182433 !important;
+  background-color:white !important;
+  border-color:#b7c3d1;
+  width:100%;
+}
+.admin-light .result-review button {
+  background:white !important;
+  color:#17447b !important;
+  border:1px solid #b7c3d1;
+}
+.admin-light .result-review button.primary {background:#155bc4 !important; color:white !important}
+.admin-light .play-entry label {min-width:0}
+@media (max-width:600px) {
+  .admin-light #game-centre-console {padding:12px !important}
+  .admin-light #game-centre-console :is(div,select) {min-width:0; max-width:100%}
+  .admin-light #game-centre-console [style*="grid-template-columns"] {grid-template-columns:minmax(0,1fr) !important}
+  .admin-light .play-entry > div:last-child {position:sticky; bottom:-16px; background:white; padding-block:10px}
+}

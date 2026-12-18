@@ -155,7 +155,7 @@ export function resolveAdminPermissions(
     canAdministerLeague: (id: string) => isPlatformAdmin || commissionerLeagueIds.has(id),
     canManageTeam: (entryId: string, leagueId?: string) =>
       isPlatformAdmin ||
-      (leagueId ? commissionerLeagueIds.has(leagueId) || leagueAdminLeagueIds.has(leagueId) : false) ||
+      (leagueId ? commissionerLeagueIds.has(leagueId) : false) ||
       teamEntryIds.has(entryId),
     canViewFinance: (leagueId: string) =>
       isPlatformAdmin || commissionerLeagueIds.has(leagueId) || financeLeagueIds.has(leagueId),

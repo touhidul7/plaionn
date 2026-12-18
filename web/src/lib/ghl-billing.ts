@@ -1,3 +1,4 @@
+import { testMode } from "./test-mode";
 import "server-only";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { createGhlInvoice } from "@/lib/ghl";
@@ -58,6 +59,7 @@ export async function ensurePlayerGhlInvoice({
   playerEmail?: string | null;
   playerName: string;
 }): Promise<{ created: boolean; message: string; invoiceId?: string }> {
+  if (await testMode(leagueId)) return {created:false,message:"Test mode. Live invoicing is off."};
   const cleanEmail = (playerEmail || "").trim().toLowerCase();
   if (!cleanEmail || !cleanEmail.includes("@")) {
     return { created: false, message: "No player email provided for GHL invoice." };
@@ -202,7 +204,7 @@ export async function recordGhlPaymentWebhook({
       const rec = JSON.parse(row.message);
       const matchesId = invoiceId && rec.invoiceId === invoiceId;
       const matchesEmail = cleanEmail && rec.recipientEmail === cleanEmail && rec.status !== "paid";
-      if (!matchesId && !matchesEmail) continue;
+      if ((!matchesId && !matchesEmail) || await testMode(row.league_id)) continue;
 
       const paidAmount = amountPaidCents && amountPaidCents > 0 ? amountPaidCents : rec.amountCents;
       const updatedRec = {

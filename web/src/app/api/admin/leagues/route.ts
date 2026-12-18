@@ -6,6 +6,7 @@ const input = z.object({
   name: z.string().trim().min(2).max(100),
   domain: z.string().trim().toLowerCase().regex(/^[a-z0-9]+(?:[.-][a-z0-9]+)*\.[a-z]{2,}$/).max(253),
   season: z.string().trim().min(2).max(100),
+  sandbox: z.boolean().default(false),
   commissioner: z.email().toLowerCase(),
   status: z.enum(["Draft", "Active", "Inactive", "Archived", "Demo"]).optional(),
   operatorType: z.enum(["Internal", "External"]).optional(),
@@ -52,6 +53,15 @@ export async function POST(request: NextRequest) {
 
     let user = await findAuthUser(value.commissioner);
     if (!user && value.legacyId) return NextResponse.json({ success: false, message: "The previous invite has no matching account. Create this league again to send a new invite." }, { status: 409 });
+    const sandbox = value.sandbox || value.status === "Demo";
+    if (user && Boolean(user.app_metadata?.sandbox) !== sandbox) {
+      return NextResponse.json({success:false,message:"Use separate commissioner accounts for sandbox and live leagues."},{status:409});
+    }
+    if (!user && sandbox) {
+      const created = await db.auth.admin.createUser({email:value.commissioner,app_metadata:{sandbox:true}});
+      if (!created.data.user) return NextResponse.json({success:false,message:"Could not create the test commissioner."},{status:409});
+      user = created.data.user;
+    }
     if (!user) {
       const result = await db.auth.admin.inviteUserByEmail(value.commissioner, { redirectTo: `${request.nextUrl.origin}/reset-password`, data: { display_name: value.commissioner.split("@")[0] } });
       if (result.error || !result.data.user) {
@@ -72,44 +82,27 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Direct insertion into real database tables: leagues, seasons, league_memberships
-    const { data: newLeague, error: leagueErr } = await db
-      .from("leagues")
-      .insert({ name: value.name })
-      .select("id, name")
-      .single();
-
-    if (leagueErr || !newLeague) {
-      return NextResponse.json({ success: false, message: "Could not create league record in database." }, { status: 409 });
-    }
-
-    await Promise.all([
-      db.from("seasons").insert({ league_id: newLeague.id, name: value.season }),
-      db.from("league_memberships").upsert({ league_id: newLeague.id, user_id: user.id, role: "commissioner" }),
-    ]);
-
     const slug = value.name.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 10);
     const fallbackSubdomain = `${slug || "league"}.plaionn.brittosoft.online`;
     const domain = value.domain || fallbackSubdomain;
-    const status = value.status || "Active";
+    const status = sandbox ? "Demo" : value.status || "Active";
     const operatorType = value.operatorType || "Internal";
 
-    await db.from("league_announcements").insert({
-      league_id: newLeague.id,
-      title: "__LEAGUE_META__",
-      message: JSON.stringify({ primaryDomain: domain, status, operatorType }),
-      priority: "standard",
-      is_pinned: false,
-      expires_at: "2000-01-01T00:00:00.000Z",
+    const {data:id,error} = await db.rpc("setup_league",{
+      league_name:value.name,host_name:domain,season_name:value.season,commissioner_id:user.id,
+      recipient:value.commissioner,test_mode:sandbox,managed:/^[a-z0-9-]+\.plaionn\.brittosoft\.online$/.test(domain),
+      metadata:{primaryDomain:domain,status,operatorType},
     });
+    if (error || !id) return NextResponse.json({success:false,message:"Check the hostname and commissioner assignment. League setup was rolled back."},{status:409});
 
     return NextResponse.json({
       success: true,
       league: {
-        id: newLeague.id,
-        name: newLeague.name,
+        id,
+        name: value.name,
         domain,
         fallbackSubdomain,
+        verified:/^[a-z0-9-]+\.plaionn\.brittosoft\.online$/.test(domain),
         season: value.season,
         commissioner: value.commissioner,
         status,
@@ -174,7 +167,7 @@ export async function PUT(request: NextRequest) {
 
     if (primaryDomain) {
       const allLeagues = await listAdminLeagues(access);
-      const conflict = allLeagues.find((lg) => lg.id !== id && lg.domain.toLowerCase() === primaryDomain);
+      const conflict = allLeagues.find((lg) => lg.id !== id && (lg.domain.toLowerCase() === primaryDomain || lg.fallbackSubdomain === primaryDomain));
       if (conflict) {
         return NextResponse.json(
           { success: false, message: `Hostname "${primaryDomain}" is already assigned to ${conflict.name}.` },
@@ -190,6 +183,13 @@ export async function PUT(request: NextRequest) {
       .eq("title", "__LEAGUE_META__")
       .maybeSingle();
 
+    if (primaryDomain || status === "Demo") {
+      const {error} = await db.from("leagues").update({
+        ...(primaryDomain ? {primary_host:primaryDomain,host_verified:/^[a-z0-9-]+\.plaionn\.brittosoft\.online$/.test(primaryDomain)} : {}),
+        ...(status==="Demo" ? {sandbox:true} : {}),
+      }).eq("id",id);
+      if (error) return NextResponse.json({success:false,message:"Could not save league settings."},{status:409});
+    }
     const prev = existing ? (() => { try { return JSON.parse(existing.message); } catch { return {}; } })() : {};
     const nextMeta = {
       ...prev,

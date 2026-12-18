@@ -214,6 +214,12 @@ function SeriesCard({
           ) : (
             <form action={formAction} style={{ display: "grid", gap: "0.5rem", marginTop: "0.4rem" }}>
               <input type="hidden" name="seriesId" value={series.id} />
+              {series.winner_entry_id && series.next_series_id && (
+                <label>Commissioner review reason
+                  <textarea name="reviewReason" minLength={3} maxLength={500} rows={2}/>
+                  <small>Required to change a winner after the next game starts. Saving records your review.</small>
+                </label>
+              )}
 
               {state && (
                 <p style={{ fontSize: "0.75rem", color: state.success ? "#34d399" : "#f87171", margin: 0 }}>

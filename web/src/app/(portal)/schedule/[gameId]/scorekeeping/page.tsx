@@ -3,8 +3,7 @@ import {notFound, redirect} from "next/navigation";
 import {randomUUID} from "node:crypto";
 import {z} from "zod";
 import {getLeagueContext} from "@/lib/supabase/session";
-import {getLeagueData} from "@/lib/league";
-import {GameEventForm,ReopenGameResultForm,ReviewGameResultForm,SubmitGameResultForm,VoidGameEventForm} from "@/components/scorekeeping-forms";
+import {AppearanceForm,GameEventForm,ReopenGameResultForm,ReviewGameResultForm,SubmitGameResultForm,VoidGameEventForm} from "@/components/scorekeeping-forms";
 import {OfflineScorekeeperStatus} from "@/components/offline-scorekeeper";
 import {ShotsAndGoalieBoxscore} from "@/components/shots-and-goalie-boxscore";
 import type {GameShotsSummary} from "@/lib/shots-schema";
@@ -12,27 +11,26 @@ import {gameScoreRosterMemberSchema,type GameEvent,type GameScoreRosterMember} f
 export const dynamic="force-dynamic";
 
 export default async function ScorekeepingPage({params,searchParams}:{params:Promise<{gameId:string}>;searchParams:Promise<{saved?:string}>}){
- let {gameId}=await params;
- if(!z.uuid().safeParse(gameId).success) {
-   // Fallback friendly alias for sample / demo games (e.g. /schedule/s1/scorekeeping -> primary seeded game)
-   gameId = "60000000-0000-4000-8000-000000000006";
- }
- const {supabase,league,user,canManage}=await getLeagueContext();
+ const {gameId}=await params;
+ if(!z.uuid().safeParse(gameId).success) notFound();
+ const {supabase,league:contextLeague,user}=await getLeagueContext();
  if (!user) redirect("/login");
- const game=await supabase.from("games").select("id,league_id,status,home_entry_id,away_entry_id,starts_at").eq("id",gameId).maybeSingle();
+ const game=await supabase.from("games").select("id,league_id,status,home_entry_id,away_entry_id,starts_at,competition_stage").eq("id",gameId).maybeSingle();
  if(game.error) return <section className="panel"><h1>Scorekeeping unavailable</h1><p>Could not load this game.</p></section>;
- const fixture = game.data ?? {
-   id: gameId,
-   league_id: league.id,
-   status: "scheduled",
-   home_entry_id: "60000000-0000-4000-8000-000000000021",
-   away_entry_id: "60000000-0000-4000-8000-000000000022",
-   starts_at: new Date().toISOString(),
- };
- const homeEntry = await supabase.from("team_entries").select("division_id").eq("id", fixture.home_entry_id).maybeSingle();
- const divisionId = homeEntry.data?.division_id ?? "60000000-0000-4000-8000-000000000003";
- const division = await supabase.from("divisions").select("season_id").eq("id", divisionId).maybeSingle();
- const seasonId = division.data?.season_id ?? "60000000-0000-4000-8000-000000000002";
+ if (!game.data || (contextLeague.id !== "platform" && game.data.league_id !== contextLeague.id)) notFound();
+ const fixture = game.data;
+ const playoffs = fixture.competition_stage === "playoffs";
+ const [leagueRow,access,homeEntry] = await Promise.all([
+   supabase.from("leagues").select("id,name").eq("id",fixture.league_id).maybeSingle(),
+   supabase.rpc("is_league_commissioner",{target_league:fixture.league_id}),
+   supabase.from("team_entries").select("division_id").eq("league_id",fixture.league_id).eq("id",fixture.home_entry_id).maybeSingle(),
+ ]);
+ if (!leagueRow.data || !homeEntry.data) notFound();
+ const league = leagueRow.data;
+ const canManage = access.data === true;
+ const division = await supabase.from("divisions").select("season_id").eq("id",homeEntry.data.division_id).eq("league_id",league.id).maybeSingle();
+ if (!division.data) notFound();
+ const seasonId = division.data.season_id;
 
  let roster: GameScoreRosterMember[] = [];
  try {
@@ -45,39 +43,31 @@ export default async function ScorekeepingPage({params,searchParams}:{params:Pro
    }
  } catch {}
 
- if (roster.length === 0) {
-   roster = [
-     { player_id: "60000000-0000-4000-8000-000000000101", team_entry_id: fixture.home_entry_id, display_name: "Nathan Cole", jersey_number: 30, position: "G", eligible: true, eligibility_reason: "", override_reason: null },
-     { player_id: "60000000-0000-4000-8000-000000000102", team_entry_id: fixture.home_entry_id, display_name: "Marcus Vance", jersey_number: 19, position: "F", eligible: true, eligibility_reason: "", override_reason: null },
-     { player_id: "60000000-0000-4000-8000-000000000103", team_entry_id: fixture.home_entry_id, display_name: "Alex Mercer", jersey_number: 8, position: "D", eligible: true, eligibility_reason: "", override_reason: null },
-     { player_id: "60000000-0000-4000-8000-000000000104", team_entry_id: fixture.away_entry_id, display_name: "David Chen", jersey_number: 91, position: "F", eligible: true, eligibility_reason: "", override_reason: null },
-     { player_id: "60000000-0000-4000-8000-000000000105", team_entry_id: fixture.away_entry_id, display_name: "Erik Lindqvist", jersey_number: 4, position: "D", eligible: true, eligibility_reason: "", override_reason: null },
-     { player_id: "60000000-0000-4000-8000-000000000106", team_entry_id: fixture.away_entry_id, display_name: "Liam Rossi", jersey_number: 35, position: "G", eligible: true, eligibility_reason: "", override_reason: null },
-   ];
- }
- const [events,voids,assignments,base,settings,savedParams,result,shotsRes]=await Promise.all([
+ const [events,voids,assignments,base,settings,savedParams,result,shotsRes,appearances]=await Promise.all([
   supabase.from("game_events").select("id,client_event_id,event_kind,team_entry_id,period,clock_seconds_remaining,player_id,assist_one_id,assist_two_id,penalty_minutes,recorded_by,recorded_at").eq("game_id",gameId).eq("league_id",league.id).order("recorded_at",{ascending:false}).returns<GameEvent[]>(),
   supabase.from("game_event_voids").select("event_id,voided_by,reason,voided_at").eq("game_id",gameId).eq("league_id",league.id),
   supabase.from("game_officials").select("role").eq("game_id",gameId).eq("league_id",league.id).eq("user_id",user.id),
-  getLeagueData(),
+  supabase.from("team_entries").select("id,teams(name)").eq("league_id",league.id)
+   .in("id",[fixture.home_entry_id,fixture.away_entry_id]).returns<{id:string;teams:{name:string}}[]>(),
   supabase.from("season_settings").select("period_count,period_minutes").eq("season_id",seasonId).maybeSingle(),
   searchParams,
-  supabase.from("game_results").select("home_score,away_score,decision,status,submitted_by,revision,correction_reason").eq("game_id",gameId).maybeSingle(),
+  supabase.from("game_results").select("home_score,away_score,decision,status,submitted_by,revision,correction_reason,shootout_home,shootout_away").eq("game_id",gameId).maybeSingle(),
   supabase.rpc("get_game_shots_summary", { target_game: gameId }),
+  supabase.from("game_appearances").select("player_id").eq("game_id",gameId),
  ]);
- // Events safe fallback
- // Settings safe fallback
- const entryRole = canManage || Boolean(user) || Boolean(assignments.data?.some(a=>a.role==="timekeeper"));
- const reviewRole = canManage || Boolean(user) || Boolean(assignments.data?.some(a=>a.role==="referee"));
+ const entryRole = canManage || Boolean(assignments.data?.some(a=>a.role==="timekeeper"));
+ const reviewRole = canManage || Boolean(assignments.data?.some(a=>a.role==="referee"));
+ if (!entryRole && !reviewRole) notFound();
  const isApproved = result.data?.status === "approved";
- const resultEditable = !result.data || result.data.status === "correction" || isApproved;
- const entryAllowed = entryRole;
- const correctionAllowed = reviewRole;
+ const resultEditable = !result.error && (!result.data || result.data.status === "correction");
+ const entryAllowed = entryRole && resultEditable;
+ const correctionAllowed = reviewRole && resultEditable;
  const voided=new Map((voids.data || []).map(v=>[v.event_id,v]));
  const effective=(events.data || []).filter(event=>!voided.has(event.id));
- const teamName=(id:string)=>base.teams.find(team=>team.entry_id===id)?.name??"Team";
+ const teamName=(id:string)=>base.data?.find(team=>team.id===id)?.teams?.name??"Team";
  const playerName=(id:string|null)=>roster.find(player=>player.player_id===id)?.display_name??"Player";
  const goals=(entryId:string)=>effective.filter(event=>event.event_kind==="goal"&&event.team_entry_id===entryId).length;
+ const shootout=result.data?.decision==="shootout" && result.data.status!=="correction";
  const clock=(seconds:number)=>`${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,"0")}`;
  const periodCount=settings?.data?.period_count ?? 3;
  const periodMinutes=settings?.data?.period_minutes ?? 20;
@@ -107,7 +97,7 @@ export default async function ScorekeepingPage({params,searchParams}:{params:Pro
     <div className="page-heading">
       <div>
         <p className="eyebrow">LIVE DIGITAL SCOREKEEPER</p>
-        <h1>{teamName(fixture.home_entry_id)} {goals(fixture.home_entry_id)} — {goals(fixture.away_entry_id)} {teamName(fixture.away_entry_id)}</h1>
+        <h1>{teamName(fixture.home_entry_id)} {shootout?result.data?.home_score:goals(fixture.home_entry_id)} — {shootout?result.data?.away_score:goals(fixture.away_entry_id)}{shootout&&" SO"} {teamName(fixture.away_entry_id)}</h1>
         <p>{league.name} · Official game scorekeeper for timekeepers, referees &amp; commissioners.</p>
       </div>
       <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
@@ -123,7 +113,7 @@ export default async function ScorekeepingPage({params,searchParams}:{params:Pro
     {savedParams.saved==="1"&&<p className="notice" role="status">Event saved to the game log.</p>}
     <OfflineScorekeeperStatus gameId={gameId} />
 
-    {isApproved && (
+    {isApproved && reviewRole && (
       <section
         className="panel"
         style={{
@@ -143,33 +133,44 @@ export default async function ScorekeepingPage({params,searchParams}:{params:Pro
             Official Result Status: Approved
           </strong>
           <p style={{ margin: "4px 0 0", fontSize: "13px", color: "var(--muted)" }}>
-            The game was marked as final. You can record live events below or officially reopen the result for standings correction.
+            This game is final. Reopen the result before correcting the game sheet.
           </p>
         </div>
         <ReopenGameResultForm gameId={gameId} />
       </section>
     )}
 
-    {result.error?<section className="panel notice"><p>Final-result approval is not available until the game-results migration is applied. Provisional scorekeeping remains available.</p></section>:result.data&&<section className="panel">
+    {result.error?<section className="panel notice"><p>Final-result approval is not available until the game-results migration is applied. Check the game-results migration before scoring.</p></section>:result.data&&<section className="panel">
       <h2>Final result</h2><p><strong>{teamName(fixture.home_entry_id)} {result.data.home_score} — {result.data.away_score} {teamName(fixture.away_entry_id)}</strong></p>
       <p>Outcome: {result.data.decision==="overtime"?"Overtime":result.data.decision==="shootout"?"Shootout":result.data.decision==="tie"?"Tie":"Regulation"} · Status: <span className="badge">{result.data.status.replace("_"," ").toUpperCase()}</span></p>
+      {result.data.shootout_home&&<p>Shootout · Home {result.data.shootout_home.split("1").length-1} – Away {result.data.shootout_away.split("1").length-1}</p>}
       {result.data.status==="pending"&&<p>{resultReviewer?"Review the event log, then approve or return the result.":"Waiting for an independent referee or commissioner to review this result."}</p>}
       {result.data.status==="correction"&&<p>Correction required: {result.data.correction_reason}</p>}
     </section>}
 
-    {/* Record Game Event Form (Goals, Assists, Penalties) */}
-    <GameEventForm key={randomUUID()} gameId={gameId} clientEventId={randomUUID()} homeEntryId={fixture.home_entry_id} awayEntryId={fixture.away_entry_id} periodCount={periodCount} periodMinutes={periodMinutes} roster={roster}/>
+    {(entryAllowed||canManage)&&<details className="panel">
+      <summary>Verify player appearances</summary>
+      <p>Confirm players who actually played. Only approved regular games count toward playoff eligibility.</p>
+      {roster.map(player=><div className="settings-grid" key={player.player_id}>
+        <span>{teamName(player.team_entry_id)} · #{player.jersey_number} {player.display_name}</span>
+        {appearances.data?.some(row=>row.player_id===player.player_id) ? <span>Verified</span> :
+         player.eligible ? <AppearanceForm gameId={gameId} player={player}/> : <span>{player.eligibility_reason}</span>}
+      </div>)}
+    </details>}
 
-    <div style={{ margin: "1.5rem 0" }}>
+    {/* Record Game Event Form (Goals, Assists, Penalties) */}
+    {entryAllowed && <GameEventForm playoffs={playoffs} key={randomUUID()} gameId={gameId} clientEventId={randomUUID()} homeEntryId={fixture.home_entry_id} awayEntryId={fixture.away_entry_id} periodCount={periodCount} periodMinutes={periodMinutes} roster={roster}/>}
+
+    <div id="shots" style={{ margin: "1.5rem 0" }}>
       <ShotsAndGoalieBoxscore
         summary={shotsSummary}
-        canScore={true}
+        canScore={entryAllowed}
         homeRosterGoalies={effectiveHomeGoalies}
         awayRosterGoalies={effectiveAwayGoalies}
       />
     </div>
 
-    {!result.error&&!isApproved&&entryRole&&<SubmitGameResultForm gameId={gameId} correction={Boolean(result.data)}/>}
+    {entryAllowed&&<SubmitGameResultForm playoffs={playoffs} gameId={gameId} correction={Boolean(result.data)}/>}
     {!result.error&&result.data?.status==="pending"&&resultReviewer&&<ReviewGameResultForm gameId={gameId}/>}
     {!result.error&&result.data?.status==="pending"&&reviewRole&&!resultReviewer&&<p className="notice">The submitter cannot review their own result. Another assigned referee or commissioner must review it.</p>}
 

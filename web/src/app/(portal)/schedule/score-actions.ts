@@ -19,6 +19,9 @@ export async function addGameEvent(_previous:ScoreState,form:FormData):Promise<S
  });
  if(error){
   const messages:Record<string,string>={
+   OVERTIME_COMPLETE:"The deciding goal has already been recorded.",
+   OVERTIME_REQUIRES_TIE:"Overtime requires a tied regulation score.",
+   GAME_RESULT_LOCKED:"This result is locked for review or approved.",
    INVALID_GAME_EVENT:"That period or clock time is outside this season’s game format.",
    INVALID_GAME_TEAM:"Select one of the teams playing this game.",
    PLAYER_NOT_ACTIVE_ON_TEAM:"The selected player is not active on that team’s roster.",
@@ -29,9 +32,6 @@ export async function addGameEvent(_previous:ScoreState,form:FormData):Promise<S
   };
   return {error:true,message:messages[error.message]??"The event could not be saved. Check the game assignment and retry."};
  }
- try {
-  await supabase.from("games").update({ status: "in_progress" }).eq("id", value.game_id).eq("status", "scheduled");
- } catch {}
  const path="/schedule/"+value.game_id+"/scorekeeping";
  revalidatePath(path);
  revalidatePath("/schedule/"+value.game_id+"/live");
@@ -103,4 +103,23 @@ export async function submitQueuedEventAction(event: {
 
   revalidatePath("/schedule/" + value.game_id + "/scorekeeping");
   return { error: false, message: "Synced successfully" };
+}
+
+export async function verifyAppearance(_previous:ScoreState,form:FormData):Promise<ScoreState>{
+  const {supabase}=await getLeagueContext();
+  const gameId=String(form.get("game_id")||"");
+  const {error}=await supabase.rpc("verify_game_appearance",{
+    target_game:gameId, target_entry:form.get("entry_id"), target_player:form.get("player_id"),
+  });
+  if(error) {
+    const reasons:Record<string,string>={
+      SUSPENDED:"This player is suspended for this game.",
+      THREE_APPEARANCES_REQUIRED:"Three verified regular-season appearances are required.",
+      FEES_OUTSTANDING:"Check the outstanding balance.",
+      REGISTRATION_OR_WAIVER_REQUIRED:"Verify the registration and current waiver.",
+    };
+    return {error:true,message:reasons[error.message] ?? "Check the game, player and your assignment."};
+  }
+  revalidatePath("/schedule/"+gameId+"/scorekeeping");
+  return {error:false,message:"Appearance verified."};
 }

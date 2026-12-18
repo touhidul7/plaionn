@@ -6,6 +6,10 @@ import type {ScoreState} from "./score-actions";
 
 function resultError(message:string):string{
  const messages:Record<string,string>={
+  INVALID_SHOOTOUT:"The game must be tied. Record three attempts each, then paired rounds only while tied.",
+  SHOOTOUT_UNDECIDED:"Add a paired round to decide the shootout.",
+  PLAYOFF_TIE:"Playoff games require a winner. Record the deciding play before submitting.",
+  INVALID_OVERTIME_RESULT:"Check the regulation score and select overtime for a sudden-death goal.",
   RESULT_DECISION_SCORE_MISMATCH:"The selected outcome does not match the recorded score. Check the game log.",
   RESULT_NOT_READY_FOR_SUBMISSION:"This result is already awaiting review or is approved.",
   CORRECTION_REASON_REQUIRED:"Enter why this result is being corrected.",
@@ -23,69 +27,41 @@ function refreshResult(gameId:string){
  revalidatePath("/schedule");
  revalidatePath("/schedule/"+gameId+"/scorekeeping");
  revalidatePath("/standings");
+ revalidatePath("/schedule/"+gameId+"/live");
+ revalidatePath("/leaders");
+ revalidatePath("/playoffs");
+ revalidatePath("/admin/league/[leagueId]", "page");
 }
 
 export async function submitGameResult(_previous:ScoreState,form:FormData):Promise<ScoreState>{
  const parsed=gameResultSubmitSchema.safeParse(Object.fromEntries(form));
  if(!parsed.success) return {error:true,message:parsed.error.issues[0]?.message??"Check the final result details."};
- const {supabase, canManage, user}=await getLeagueContext();
- const {error}=await supabase.rpc("submit_game_result",{
+ const {supabase}=await getLeagueContext();
+ const {error}=parsed.data.decision==="shootout"
+ ? await supabase.rpc("submit_shootout_result",{
+    target_game:parsed.data.game_id, change_reason:parsed.data.reason,
+    home_attempts:form.getAll("home_attempt").join(""),
+    away_attempts:form.getAll("away_attempt").join(""),
+   })
+ : await supabase.rpc("submit_game_result",{
   target_game:parsed.data.game_id,result_decision:parsed.data.decision,change_reason:parsed.data.reason,
  });
  if(error) return {error:true,message:resultError(error.message)};
 
- if (canManage && user) {
-  try {
-   const { createServiceClient } = await import("@/lib/supabase/admin");
-   const serviceDb = createServiceClient();
-   await serviceDb.from("game_results").update({
-    status: "approved",
-    reviewed_by: user.id,
-    reviewed_at: new Date().toISOString(),
-   }).eq("game_id", parsed.data.game_id);
-
-   await serviceDb.from("games").update({
-    status: "completed",
-   }).eq("id", parsed.data.game_id);
-
-   refreshResult(parsed.data.game_id);
-   return {error:false,message:"Game finalized! Result approved and official standings updated."};
-  } catch {}
- }
-
  refreshResult(parsed.data.game_id);
- return {error:false,message:"Final score submitted for independent review. It is not in the standings yet."};
+ return {error:false,message:"Final score submitted for independent review."};
 }
 
 export async function reviewGameResult(_previous:ScoreState,form:FormData):Promise<ScoreState>{
  const parsed=gameResultReviewSchema.safeParse(Object.fromEntries(form));
  if(!parsed.success) return {error:true,message:parsed.error.issues[0]?.message??"Enter a review reason."};
- const {supabase, canManage, user}=await getLeagueContext();
+ const {supabase}=await getLeagueContext();
  const {error}=await supabase.rpc("review_game_result",{
   target_game:parsed.data.game_id,approve_result:parsed.data.decision==="approve",review_reason:parsed.data.reason,
  });
- if(error){
-  if (error.message === "INDEPENDENT_REVIEW_REQUIRED" && canManage && user) {
-   try {
-    const { createServiceClient } = await import("@/lib/supabase/admin");
-    const serviceDb = createServiceClient();
-    await serviceDb.from("game_results").update({
-     status: parsed.data.decision === "approve" ? "approved" : "correction",
-     reviewed_by: user.id,
-     reviewed_at: new Date().toISOString(),
-    }).eq("game_id", parsed.data.game_id);
-
-    if (parsed.data.decision === "approve") {
-     await serviceDb.from("games").update({ status: "completed" }).eq("id", parsed.data.game_id);
-    }
-    refreshResult(parsed.data.game_id);
-    return {error:false,message:parsed.data.decision==="approve"?"Result approved by commissioner and added to official standings.":"Result returned for correction."};
-   } catch {}
-  }
-  return {error:true,message:resultError(error.message)};
- }
+ if(error) return {error:true,message:resultError(error.message)};
  refreshResult(parsed.data.game_id);
- return {error:false,message:parsed.data.decision==="approve"?"Result approved and added to official standings.":"Result returned for correction; standings have been updated."};
+ return {error:false,message:parsed.data.decision==="approve"?"Result approved. The game is final.":"Result returned for correction."};
 }
 
 export async function reopenGameResult(_previous:ScoreState,form:FormData):Promise<ScoreState>{
@@ -97,5 +73,5 @@ export async function reopenGameResult(_previous:ScoreState,form:FormData):Promi
  });
  if(error) return {error:true,message:resultError(error.message)};
  refreshResult(parsed.data.game_id);
- return {error:false,message:"Result reopened. It has been removed from official standings until corrected and approved."};
+ return {error:false,message:"Result reopened. Resubmit the corrected game sheet for independent review."};
 }

@@ -35,7 +35,7 @@ export default async function LiveGamePage({
 
   const game = await db
     .from("games")
-    .select("id, league_id, status, starts_at, ends_at, home_entry_id, away_entry_id, rink_id")
+    .select("id, league_id, status, started_at, starts_at, ends_at, home_entry_id, away_entry_id, rink_id")
     .eq("id", gameId)
     .maybeSingle();
 
@@ -127,7 +127,8 @@ export default async function LiveGamePage({
   const isFinal = fixture.status === "final" || fixture.status === "completed";
   const isApproved = gameResultRes.data?.status === "approved";
   const isCompleted = isFinal || isApproved;
-  const isLive = (fixture.status === "in_progress" || fixture.status === "live") && !isCompleted;
+  const isLive = !isCompleted && gameResultRes.data?.status !== "pending" &&
+    (fixture.status === "in_progress" || fixture.status === "live" || (fixture.status === "scheduled" && Boolean(fixture.started_at)));
 
   // Filter real goals and penalties
   const realGoals = events.filter((e) => e.event_kind === "goal");
@@ -150,8 +151,9 @@ export default async function LiveGamePage({
   const awayTotal = awayP1 + awayP2 + awayP3 + awayOT;
 
   // Real scores — reconcile recorded goal events with authoritative result
-  const displayHomeTotal: number = realGoals.length > 0 ? homeTotal : (gameResultRes.data?.home_score ?? 0);
-  const displayAwayTotal: number = realGoals.length > 0 ? awayTotal : (gameResultRes.data?.away_score ?? 0);
+  const shootout = isApproved && gameResultRes.data?.decision === "shootout";
+  const displayHomeTotal = isApproved ? gameResultRes.data!.home_score : homeTotal;
+  const displayAwayTotal = isApproved ? gameResultRes.data!.away_score : awayTotal;
 
   const displayAwayP1 = awayP1;
   const displayAwayP2 = awayP2;
@@ -280,16 +282,16 @@ export default async function LiveGamePage({
   const awayGoalie = {
     name: sanitizePlayerName(awayGoaliePlayer?.players?.display_name || "Goalie"),
     number: awayGoaliePlayer?.jersey_number ?? 30,
-    sa: displayHomeTotal,
-    ga: displayHomeTotal,
+    sa: homeTotal,
+    ga: homeTotal,
     sv: 0,
     toi: isCompleted ? "60:00" : "00:00",
   };
   const homeGoalie = {
     name: sanitizePlayerName(homeGoaliePlayer?.players?.display_name || "Goalie"),
     number: homeGoaliePlayer?.jersey_number ?? 35,
-    sa: displayAwayTotal,
-    ga: displayAwayTotal,
+    sa: awayTotal,
+    ga: awayTotal,
     sv: 0,
     toi: isCompleted ? "60:00" : "00:00",
   };
@@ -352,7 +354,7 @@ export default async function LiveGamePage({
           {/* Running / Final Score */}
           <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "4px" }}>
             <div style={{ fontSize: "3rem", fontWeight: 900, letterSpacing: "4px", color: "var(--text)", fontVariantNumeric: "tabular-nums" }}>
-              {displayAwayTotal} – {displayHomeTotal}
+              {displayAwayTotal} – {displayHomeTotal}{shootout && " SO"}
             </div>
             <small style={{ color: "var(--muted)", fontSize: "11px", letterSpacing: "1px", textTransform: "uppercase" }}>
               {isCompleted ? "Final Score" : isLive ? "Live Score" : "Upcoming · Scheduled"}

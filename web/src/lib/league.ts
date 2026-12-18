@@ -15,11 +15,14 @@ export async function getLeagueData() {
     try {
       const { createServiceClient } = await import("./supabase/admin");
       const db = createServiceClient();
+      const {data:live,error} = await db.from("leagues").select("id").eq("sandbox",false);
+      if (error) throw error;
+      const ids = live.map(l=>l.id);
       const [seasonsRes, divisionsRes, teamsRes, entriesRes] = await Promise.all([
-        db.from("seasons").select("id,name,league_id").order("name"),
-        db.from("divisions").select("id,name,season_id,league_id").order("name"),
-        db.from("teams").select("id,name,league_id").order("name"),
-        db.from("team_entries").select("id,team_id,division_id,league_id"),
+        db.from("seasons").select("id,name,league_id").in("league_id",ids).order("name"),
+        db.from("divisions").select("id,name,season_id,league_id").in("league_id",ids).order("name"),
+        db.from("teams").select("id,name,league_id").in("league_id",ids).order("name"),
+        db.from("team_entries").select("id,team_id,division_id,league_id").in("league_id",ids),
       ]);
 
       const rawSeasons = seasonsRes.data || [];

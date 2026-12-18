@@ -3,7 +3,7 @@ import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "./server";
-import { createServiceClient } from "./admin";
+import { createServiceClient,getAdminAccess } from "./admin";
 import { sanitizeLeagueName, sanitizeSeasonName } from "@/lib/sanitize";
 
 export const DOMAIN_LEAGUE_MAP: Record<string, string> = {
@@ -94,36 +94,13 @@ export const getLeagueContext = cache(async () => {
       } else if (host.startsWith("league4.") || host.startsWith("ihl.")) {
         domainLeagueId = "60000000-0000-4000-8000-000000000005";
       } else {
-        const sub = host.split(".")[0]?.toLowerCase().replace(/[^a-z0-9]/g, "");
-        if (sub && sub !== "www" && sub !== "plaionn" && sub !== "localhost") {
-          // Look up matching real league in Supabase using service client to bypass anonymous RLS restrictions
-          const { data: allDbLeagues } = await db.from("leagues").select("id, name");
-          const matched = allDbLeagues?.find((l: { id: string; name: string }) => {
-            const clean = l.name.toLowerCase().replace(/[^a-z0-9]/g, "");
-            return clean === sub || clean.slice(0, 10) === sub || sub.startsWith(clean) || clean.startsWith(sub);
-          });
-          if (matched) domainLeagueId = matched.id;
-        }
-
-        // Custom domain lookup from league theme settings
-        if (!domainLeagueId && host && host !== "localhost" && !host.endsWith(".vercel.app")) {
-          try {
-            const { data: themeDomains } = await db
-              .from("league_announcements")
-              .select("league_id, message")
-              .eq("title", "__LEAGUE_THEME__");
-            if (themeDomains) {
-              for (const row of themeDomains) {
-                try {
-                  const parsed = JSON.parse(row.message);
-                  if (parsed.domain && (parsed.domain.toLowerCase() === host || parsed.domain.toLowerCase() === host.replace(/^www\./, ""))) {
-                    domainLeagueId = row.league_id;
-                    break;
-                  }
-                } catch {}
-              }
-            }
-          } catch {}
+        const {data:primary} = await db.from("leagues").select("id").eq("primary_host",host).eq("host_verified",true).maybeSingle();
+        if (primary) domainLeagueId = primary.id;
+        else if (host.endsWith(".plaionn.brittosoft.online")) {
+          const sub = host.split(".")[0];
+          const {data:rows} = await db.from("leagues").select("id,name");
+          const matches = rows?.filter((l:{name:string})=>l.name.toLowerCase().replace(/[^a-z0-9]/g,"").slice(0,10)===sub);
+          if (matches?.length===1) domainLeagueId = matches[0].id;
         }
       }
     }
@@ -131,20 +108,7 @@ export const getLeagueContext = cache(async () => {
     // Graceful fallback
   }
 
-  const userEmail = (user?.email || "").toLowerCase().trim();
-  const metadataRole = (user?.user_metadata?.role || "").toLowerCase().trim();
-  const isSuperAdmin = Boolean(
-    userEmail &&
-      (userEmail === "admin@plaionn.com" ||
-        userEmail === "shadhin@plaionn.com" ||
-        userEmail === "touhiduliet@gmail.com" ||
-        metadataRole === "super admin" ||
-        metadataRole === "super_admin") &&
-      metadataRole !== "league admin" &&
-      metadataRole !== "player"
-  );
-  const platformAdmin = isSuperAdmin ? { role: "super_admin" } : null;
-
+  const platformAdmin = user && (await getAdminAccess()).isPlatformAdmin;
   if (domainLeagueId === "platform") {
     return {
       supabase,

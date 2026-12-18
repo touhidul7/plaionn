@@ -65,7 +65,7 @@ export default async function SchedulePage({
 
   if (isPlatform) {
     try {
-      const { data: allLeagues } = await db.from("leagues").select("id");
+      const { data: allLeagues } = await db.from("leagues").select("id").eq("sandbox",false);
       if (allLeagues && allLeagues.length > 0) {
         const results = await Promise.all(
           allLeagues.map((lg: { id: string }) =>
@@ -114,7 +114,7 @@ export default async function SchedulePage({
   }
 
   const completedGames = publicGames.filter(
-    (g) => g.home_score !== null && g.away_score !== null
+    (g) => g.status === "final" || g.status === "completed"
   );
 
   if (!user || !canManage || isPlatform) {

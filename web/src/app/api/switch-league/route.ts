@@ -30,11 +30,12 @@ export async function GET(request: NextRequest) {
   if (request.nextUrl.hostname.includes("plaionn.brittosoft.online")) {
     try {
       const db = createServiceClient();
-      const { data: lg } = await db.from("leagues").select("name").eq("id", leagueId).maybeSingle();
+      const { data: lg } = await db.from("leagues").select("name,primary_host,host_verified").eq("id", leagueId).maybeSingle();
       if (lg?.name) {
         const sub = lg.name.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 10);
         if (sub) {
-          const targetUrl = new URL(redirectPath, `https://${sub}.plaionn.brittosoft.online`);
+          const host = lg.host_verified && lg.primary_host ? lg.primary_host : sub+".plaionn.brittosoft.online";
+          const targetUrl = new URL(redirectPath, "https://"+host);
           const res = NextResponse.redirect(targetUrl);
           res.cookies.delete("plaionn-theme");
           return res;

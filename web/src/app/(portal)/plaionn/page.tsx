@@ -29,7 +29,7 @@ export default async function PlaionnPlatformPage() {
   const colors = ["#ea580c", "#0284c7", "#10b981", "#60a5fa", "#f59e0b", "#ec4899", "#8b5cf6", "#14b8a6"];
 
   try {
-    const { data: dbLeagues } = await supabase.from("leagues").select("id, name, created_at").order("created_at", { ascending: false });
+    const { data: dbLeagues } = await supabase.from("leagues").select("id, name, created_at,primary_host,host_verified").eq("sandbox",false).order("created_at", { ascending: false });
     const { data: dbSeasons } = await supabase.from("seasons").select("league_id, name");
     const { data: dbTeams } = await supabase.from("teams").select("league_id, id");
     const { data: dbThemes } = await supabase
@@ -65,7 +65,7 @@ export default async function PlaionnPlatformPage() {
         const seasonName = dbSeasons?.find(s => s.league_id === lg.id)?.name || "Winter 2026";
         const teamCount = dbTeams?.filter(t => t.league_id === lg.id).length || 0;
         const color = customTheme?.color || colors[index % colors.length];
-        const domain = customTheme?.domain || `${slug}.plaionn.brittosoft.online`;
+        const domain = (lg.host_verified && lg.primary_host) || `${slug}.plaionn.brittosoft.online`;
 
         return {
           name: lg.name,

@@ -20,7 +20,7 @@ export default async function GameLineupPage({
 
   if (!z.uuid().safeParse(gameId).success) notFound();
 
-  const { supabase, league, user, canManage } = await getLeagueContext();
+  const { supabase, league, user } = await getLeagueContext();
   if (!user) redirect("/login");
 
   const gameRes = await supabase
@@ -44,6 +44,7 @@ export default async function GameLineupPage({
     requestedEntry === game.away_entry_id ? game.away_entry_id : game.home_entry_id;
   const selectedTeamName = selectedEntryId === game.home_entry_id ? homeName : awayName;
 
+  const {data: canEdit} = await supabase.rpc("can_manage_team_entry", {target_entry:selectedEntryId});
   // Fetch lineup data
   const lineupRes = await supabase.rpc("get_game_lineup", {
     target_game: gameId,
@@ -99,7 +100,7 @@ export default async function GameLineupPage({
         teamEntryId={selectedEntryId}
         teamName={selectedTeamName}
         initialPlayers={players}
-        canEdit={Boolean(canManage || user)}
+        canEdit={canEdit === true && game.status !== "cancelled"}
       />
     </>
   );

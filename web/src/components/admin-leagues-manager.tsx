@@ -7,6 +7,7 @@ export interface LeagueItem {
   id: string;
   name: string;
   domain: string;
+  verified?: boolean;
   fallbackSubdomain?: string;
   subdomain?: string;
   status: string;
@@ -41,6 +42,7 @@ export function AdminLeaguesManager({
   // Form fields
   const [name, setName] = useState("");
   const [acronym, setAcronym] = useState("");
+  const [sandbox,setSandbox] = useState(false);
   const [subdomain, setSubdomain] = useState("");
   const [season, setSeason] = useState("Winter 2026");
   const [commissioner, setCommissioner] = useState("");
@@ -56,7 +58,7 @@ export function AdminLeaguesManager({
     catch { return []; }
   }, [legacySnapshot]);
 
-  const saveLeague = async (value: Pick<LeagueItem, "name" | "domain" | "season" | "commissioner"> & { legacyId?: string }) => {
+  const saveLeague = async (value: Pick<LeagueItem, "name" | "domain" | "season" | "commissioner"> & { legacyId?: string; sandbox?: boolean }) => {
     const response = await fetch("/api/admin/leagues", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value),
     });
@@ -115,9 +117,10 @@ export function AdminLeaguesManager({
     if (isLeagueAdminOnly || saving) return;
     setSaving(true);
     try {
-      const saved = await saveLeague({ name: name.trim(), domain: subdomain.trim(), season: season.trim(), commissioner: commissioner.trim().toLowerCase() });
+      const saved = await saveLeague({ sandbox, name: name.trim(), domain: subdomain.trim(), season: season.trim(), commissioner: commissioner.trim().toLowerCase() });
       setLeagues(current => [saved, ...current.filter(l => l.id !== saved.id)]);
       setShowModal(false);
+      setSandbox(false);
       showToast("League and commissioner assignment saved.");
     } catch (error) { showToast(error instanceof Error ? error.message : "Could not create league."); }
     finally { setSaving(false); }
@@ -157,7 +160,7 @@ export function AdminLeaguesManager({
             position: "fixed",
             bottom: "24px",
             right: "24px",
-            background: "#10b981",
+            background: "#087548",
             color: "#000",
             fontWeight: 800,
             padding: "12px 20px",
@@ -211,7 +214,7 @@ export function AdminLeaguesManager({
             flex: "1 1 240px",
             width: "auto",
             minWidth: "200px",
-            background: "#081017",
+            background: "#ffffff",
             border: "1px solid var(--line)",
             borderRadius: "6px",
             padding: "8px 12px",
@@ -225,7 +228,7 @@ export function AdminLeaguesManager({
           style={{
             width: "auto",
             minWidth: "150px",
-            background: "#081017",
+            background: "#ffffff",
             border: "1px solid var(--line)",
             borderRadius: "6px",
             padding: "8px 12px",
@@ -246,7 +249,7 @@ export function AdminLeaguesManager({
           style={{
             width: "auto",
             minWidth: "150px",
-            background: "#081017",
+            background: "#ffffff",
             border: "1px solid var(--line)",
             borderRadius: "6px",
             padding: "8px 12px",
@@ -300,15 +303,15 @@ export function AdminLeaguesManager({
                 <td>
                   <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
                     <a
-                      href={lg.domain ? `https://${lg.domain}` : `/api/switch-league?league=${lg.id}`}
+                      href={lg.verified && lg.domain ? `https://${lg.domain}` : `/api/switch-league?league=${lg.id}`}
                       target="_blank"
                       rel="noreferrer"
                       style={{ textDecoration: "none", display: "inline-flex", alignItems: "center", gap: "6px" }}
                     >
-                      <code style={{ background: "rgba(103, 232, 249, 0.1)", border: "1px solid rgba(103, 232, 249, 0.25)", padding: "2px 7px", borderRadius: "4px", color: "#67e8f9", fontSize: "12px" }}>
-                        {lg.domain || "Not configured"}
+                      <code style={{ background: "rgba(103, 232, 249, 0.1)", border: "1px solid rgba(103, 232, 249, 0.25)", padding: "2px 7px", borderRadius: "4px", color: "#0a5c99", fontSize: "12px" }}>
+                        {lg.domain || "Not configured"}{lg.domain && !lg.verified ? " (pending verification)" : ""}
                       </code>
-                      <span style={{ color: "#67e8f9", fontSize: "11px" }}>↗</span>
+
                     </a>
                     {lg.fallbackSubdomain && lg.fallbackSubdomain !== lg.domain && (
                       <span style={{ fontSize: "11px", color: "var(--muted)" }}>
@@ -347,7 +350,7 @@ export function AdminLeaguesManager({
                               : "rgba(245, 158, 11, 0.2)",
                       color:
                         lg.status === "Active"
-                          ? "#10b981"
+                          ? "#087548"
                           : lg.status === "Demo"
                             ? "#c084fc"
                             : lg.status === "Archived"
@@ -386,8 +389,8 @@ export function AdminLeaguesManager({
                           position: "absolute",
                           right: 0,
                           top: "calc(100% + 6px)",
-                          background: "#0c1822",
-                          border: "1px solid #1e3347",
+                          background: "#ffffff",
+                          border: "1px solid #cbd5e1",
                           borderRadius: "10px",
                           padding: "8px",
                           zIndex: 60,
@@ -406,7 +409,7 @@ export function AdminLeaguesManager({
                           onClick={() => setOpenMenuId(null)}
                           style={{ color: "var(--text)" }}
                         >
-                          🌐 Public Website ↗
+                          Public Website
                         </a>
                         {!isLeagueAdminOnly && lg.status !== "Archived" && (
                           <button
@@ -426,7 +429,7 @@ export function AdminLeaguesManager({
                             }}
                             style={{ color: "var(--text)" }}
                           >
-                            📦 Archive League
+                            Archive League
                           </button>
                         )}
                         {!isLeagueAdminOnly && (
@@ -438,7 +441,7 @@ export function AdminLeaguesManager({
                               handleDeleteLeague(lg);
                             }}
                           >
-                            🗑 Delete permanently
+                            Delete permanently
                           </button>
                         )}
                       </div>
@@ -468,7 +471,7 @@ export function AdminLeaguesManager({
         >
           <div
             style={{
-              background: "#0c1822",
+              background: "#ffffff",
               border: "1px solid var(--line)",
               borderRadius: "14px",
               padding: "28px",
@@ -484,7 +487,7 @@ export function AdminLeaguesManager({
                 onClick={() => setShowModal(false)}
                 style={{ background: "transparent", border: "none", color: "var(--muted)", fontSize: "20px", cursor: "pointer" }}
               >
-                ✕
+                Close
               </button>
             </div>
 
@@ -501,7 +504,7 @@ export function AdminLeaguesManager({
                   placeholder="e.g. Toronto Metro Hockey League"
                   style={{
                     width: "100%",
-                    background: "#13232e",
+                    background: "#f8fafc",
                     border: "1px solid var(--line)",
                     borderRadius: "6px",
                     padding: "10px 12px",
@@ -523,7 +526,7 @@ export function AdminLeaguesManager({
                     placeholder="e.g. TMHL"
                     style={{
                       width: "100%",
-                      background: "#13232e",
+                      background: "#f8fafc",
                       border: "1px solid var(--line)",
                       borderRadius: "6px",
                       padding: "8px 12px",
@@ -543,7 +546,7 @@ export function AdminLeaguesManager({
                     placeholder="e.g. Winter 2026"
                     style={{
                       width: "100%",
-                      background: "#13232e",
+                      background: "#f8fafc",
                       border: "1px solid var(--line)",
                       borderRadius: "6px",
                       padding: "8px 12px",
@@ -565,7 +568,7 @@ export function AdminLeaguesManager({
                   placeholder="e.g. tmhl.plaionn.brittosoft.online"
                   style={{
                     width: "100%",
-                    background: "#13232e",
+                    background: "#f8fafc",
                     border: "1px solid var(--line)",
                     borderRadius: "6px",
                     padding: "8px 12px",
@@ -577,7 +580,7 @@ export function AdminLeaguesManager({
 
               <div>
                 <label style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "6px" }}>
-                  League Commissioner Email
+                  League Commissioner Email (required)
                 </label>
                 <input
                   type="email"
@@ -587,7 +590,7 @@ export function AdminLeaguesManager({
                   placeholder="e.g. commissioner@tmhl.com"
                   style={{
                     width: "100%",
-                    background: "#13232e",
+                    background: "#f8fafc",
                     border: "1px solid var(--line)",
                     borderRadius: "6px",
                     padding: "8px 12px",
@@ -608,7 +611,8 @@ export function AdminLeaguesManager({
                   lineHeight: "1.4",
                 }}
               >
-                ✉️ <strong style={{ color: "var(--accent)" }}>Supabase Invite:</strong> The commissioner receives access to this league. New users receive an invitation email to set their password.
+                <label><input type="checkbox" checked={sandbox} onChange={e=>setSandbox(e.target.checked)} /> Sandbox</label>
+                <p>{sandbox ? "Test mode. Invitations go to the test inbox. Live billing, directory listings and portfolio reporting are off." : "New commissioners receive an email invitation to set their password."}</p>
               </div>
 
               <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "12px" }}>
@@ -625,7 +629,7 @@ export function AdminLeaguesManager({
                   className="button primary"
                   style={{ fontWeight: 800, cursor: "pointer" }}
                 >
-                  Create League →
+                  Create League
                 </button>
               </div>
             </form>

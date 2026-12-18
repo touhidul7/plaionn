@@ -94,7 +94,7 @@ export default async function TeamsPage() {
 
                     <div style={{ minWidth: 0 }}>
                       <h2 style={{ fontSize: "19px", margin: "0 0 3px", color: "var(--text)" }}>
-                        {t.name}
+                        <Link href={"/teams/"+t.entry_id}>{t.name}</Link>
                       </h2>
                       <span style={{ fontSize: "12px", color: "var(--muted)" }}>
                         {t.division_name} · {t.season_name}
@@ -102,15 +102,6 @@ export default async function TeamsPage() {
                     </div>
                   </div>
 
-                  <div style={{ marginTop: "auto", paddingTop: "4px" }}>
-                    <Link
-                      href={`/teams/${t.entry_id}`}
-                      className="button button-sm primary"
-                      style={{ width: "100%", justifyContent: "center", padding: "10px" }}
-                    >
-                      View Team →
-                    </Link>
-                  </div>
                 </div>
               );
             })}

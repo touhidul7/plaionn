@@ -18,7 +18,7 @@ export default async function FreeAgentsPage() {
     try {
       const { createServiceClient } = await import("@/lib/supabase/admin");
       const db = createServiceClient();
-      const { data: allLeagues } = await db.from("leagues").select("id");
+      const { data: allLeagues } = await db.from("leagues").select("id").eq("sandbox",false);
       if (allLeagues && allLeagues.length > 0) {
         const [faResults, vacResults] = await Promise.all([
           Promise.all(allLeagues.map((lg: { id: string }) => db.rpc("list_free_agents", { target_league: lg.id }))),

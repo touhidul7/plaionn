@@ -1,12 +1,14 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { adminFailure } from "@/lib/admin-errors";
+import { z } from "zod";
 import { getAdminAccess } from "@/lib/supabase/admin";
 import { startInUtc } from "@/lib/schedule-schema";
 
 export interface BulkImportItem {
-  id: string;
+  id?: string;
+  stage?: "regular" | "playoffs";
   homeEntryId: string;
   awayEntryId: string;
   rinkId: string;
@@ -37,64 +39,28 @@ export async function bulkImportScheduleAction({
     };
   }
 
-  const supabase = await createSupabaseServerClient(true);
-
-  // Fetch venue time zones for rinks
-  const rinkIds = Array.from(new Set(games.map((g) => g.rinkId)));
-  const { data: rinksData } = await supabase
-    .from("rinks")
-    .select("id, venue_id, venues(time_zone)")
-    .in("id", rinkIds);
-
-  const timeZoneMap = new Map<string, string>();
-  (rinksData || []).forEach((r: any) => {
-    timeZoneMap.set(r.id, r.venues?.time_zone || "America/Toronto");
-  });
-
-  const errors: string[] = [];
-  let importedCount = 0;
-
-  for (let i = 0; i < games.length; i++) {
-    const g = games[i];
-    const timeZone = timeZoneMap.get(g.rinkId) || "America/Toronto";
-
-    let startsAtUtc: string;
-    let endsAtUtc: string;
-
+  const failed = (message:string) => ({success:false,importedCount:0,errors:[message]});
+  const parsed = z.array(z.object({
+    homeEntryId:z.uuid(),awayEntryId:z.uuid(),rinkId:z.uuid(),
+    duration:z.number().int().min(15).max(360),localStart:z.string().regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/),
+    stage:z.enum(["regular","playoffs"]).default("regular"),status:z.enum(["scheduled","draft"]),
+  })).min(1).max(1000).safeParse(games);
+  if (!parsed.success) return failed("Check each fixture, date, time and duration.");
+  const {data:rinks,error} = await access.supabase.from("rinks").select("id,venues(time_zone)")
+    .eq("league_id",leagueId).in("id",[...new Set(games.map(g=>g.rinkId))]);
+  if (error) return failed(adminFailure(error).message);
+  const items = [];
+  for (const game of parsed.data) {
+    const venue = rinks?.find(r=>r.id===game.rinkId)?.venues;
+    const zone = (Array.isArray(venue) ? venue[0] : venue)?.time_zone;
+    if (!zone) return failed("Choose a rink with a time zone in this league.");
     try {
-      startsAtUtc = startInUtc(g.localStart, timeZone);
-      const startMs = Date.parse(startsAtUtc);
-      endsAtUtc = new Date(startMs + g.duration * 60000).toISOString();
-    } catch (err: any) {
-      errors.push(`Row ${i + 1}: Invalid date/time "${g.localStart}" (${err.message})`);
-      continue;
-    }
-
-    const { error: insErr } = await supabase.from("games").upsert({
-      id: g.id || crypto.randomUUID(),
-      league_id: leagueId,
-      home_entry_id: g.homeEntryId,
-      away_entry_id: g.awayEntryId,
-      rink_id: g.rinkId,
-      starts_at: startsAtUtc,
-      ends_at: endsAtUtc,
-      status: g.status || "scheduled",
-      revision: 1,
-    });
-
-    if (insErr) {
-      errors.push(`Row ${i + 1}: Database error (${insErr.message})`);
-    } else {
-      importedCount++;
-    }
+      items.push({...game,startsAt:startInUtc(game.localStart,zone)});
+    } catch { return failed("Check the local date and time for game " + (items.length+1)); }
   }
-
+  const result = await access.supabase.rpc("import_admin_games",{target_league:leagueId,items});
+  if (result.error) return failed(adminFailure(result.error).message);
   revalidatePath("/schedule");
-  revalidatePath(`/admin/league/${leagueId}`);
-
-  return {
-    success: importedCount > 0,
-    importedCount,
-    errors,
-  };
+  revalidatePath("/admin/league/"+leagueId);
+  return { success:true, importedCount:result.data, errors:[] };
 }

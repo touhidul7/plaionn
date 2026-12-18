@@ -74,7 +74,7 @@ export function ScheduleFilterView({ games, leagueName, leagueId, canManage, ini
   // Apply filters
   const filteredGames = useMemo(() => {
     return games.filter((g) => {
-      const isFinal = g.home_score !== null && g.away_score !== null;
+      const isFinal = g.status === "final" || g.status === "completed";
 
       if (filterView === "final" && !isFinal) return false;
       if (filterView === "upcoming" && isFinal) return false;
@@ -103,7 +103,7 @@ export function ScheduleFilterView({ games, leagueName, leagueId, canManage, ini
   }, [games, filterView, selectedDivision, selectedTeam, selectedVenue, searchQuery]);
 
   const finalGames = useMemo(() => {
-    return filteredGames.filter((g) => g.home_score !== null && g.away_score !== null);
+    return filteredGames.filter((g) => g.status === "final" || g.status === "completed");
   }, [filteredGames]);
 
   return (
@@ -280,6 +280,10 @@ export function ScheduleFilterView({ games, leagueName, leagueId, canManage, ini
       </div>
 
       {/* 2. theScore Recent Scoreboard Cards Grid */}
+      {(selectedTeam!=="all" || selectedVenue!=="all" || selectedDivision!=="all" || filterView!=="all" || searchQuery.trim()) &&
+        <button className="button" type="button" onClick={()=>{
+          setSelectedDivision("all");setSelectedTeam("all");setSelectedVenue("all");setSearchQuery("");setFilterView("all");
+        }}>Clear filters</button>}
       {filterView !== "upcoming" && finalGames.length > 0 && (
         <section style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -297,7 +301,8 @@ export function ScheduleFilterView({ games, leagueName, leagueId, canManage, ini
               const awayScore = game.away_score ?? 0;
               const homeWon = homeScore > awayScore;
               const awayWon = awayScore > homeScore;
-              const time = new Date(game.starts_at).toLocaleDateString(undefined, {
+              const time = new Date(game.starts_at).toLocaleString("en-CA", {
+                timeZone:game.time_zone, hour:"2-digit",minute:"2-digit",
                 month: "short",
                 day: "numeric",
               });
@@ -325,7 +330,7 @@ export function ScheduleFilterView({ games, leagueName, leagueId, canManage, ini
                         borderRadius: "4px",
                       }}
                     >
-                      FINAL{game.decision && game.decision !== "regulation" ? ` (${game.decision.toUpperCase()})` : ""}
+                      FINAL{game.decision === "shootout" ? " SO" : game.decision && game.decision !== "regulation" ? ` (${game.decision.toUpperCase()})` : ""}
                     </span>
                     <span style={{ color: "var(--muted)" }}>{time}</span>
                   </div>
@@ -380,14 +385,14 @@ export function ScheduleFilterView({ games, leagueName, leagueId, canManage, ini
 
                   <div style={{ borderTop: "1px solid rgba(255,255,255,0.06)", paddingTop: "8px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                     <span style={{ fontSize: "11px", color: "var(--muted)" }}>
-                      {sanitizeVenueName(game.venue_name)}
+                      {sanitizeVenueName(game.venue_name)} · {game.rink_name}
                     </span>
                     <Link
                       href={`/schedule/${game.game_id}/live`}
                       className="button button-sm button-outline"
                       style={{ fontSize: "11px", padding: "2px 8px" }}
                     >
-                      Boxscore →
+                      Boxscore
                     </Link>
                   </div>
                 </article>
@@ -440,13 +445,15 @@ export function ScheduleFilterView({ games, leagueName, leagueId, canManage, ini
               </thead>
               <tbody>
                 {filteredGames.map((game) => {
-                  const isFinal = game.home_score !== null && game.away_score !== null;
-                  const dateStr = new Date(game.starts_at).toLocaleDateString(undefined, {
+                  const isFinal = game.status === "final" || game.status === "completed";
+                  const dateStr = new Date(game.starts_at).toLocaleDateString("en-CA", {
+                    timeZone:game.time_zone,
                     weekday: "short",
                     month: "short",
                     day: "numeric",
                   });
-                  const timeStr = new Date(game.starts_at).toLocaleTimeString(undefined, {
+                  const timeStr = new Date(game.starts_at).toLocaleTimeString("en-CA", {
+                    timeZone:game.time_zone,
                     hour: "numeric",
                     minute: "2-digit",
                   });
@@ -526,7 +533,7 @@ export function ScheduleFilterView({ games, leagueName, leagueId, canManage, ini
                             style={{ fontWeight: 800, fontSize: "13.5px", color: "var(--lime)", textDecoration: "none" }}
                             title="View boxscore game summary"
                           >
-                            {game.home_score} – {game.away_score}
+                            {game.home_score} – {game.away_score}{game.decision==="shootout" && " SO"}
                           </Link>
                         ) : (
                           <span style={{ color: "var(--muted)" }}>—</span>
@@ -538,7 +545,7 @@ export function ScheduleFilterView({ games, leagueName, leagueId, canManage, ini
                           className="button button-sm button-outline"
                           style={{ fontSize: "11px", padding: "4px 8px" }}
                         >
-                          {isFinal ? "Boxscore" : "Live Game"} ↗
+                          {isFinal ? "Boxscore" : "Live Game"}
                         </Link>
                       </td>
                     </tr>
@@ -549,7 +556,7 @@ export function ScheduleFilterView({ games, leagueName, leagueId, canManage, ini
           </div>
         ) : (
           <div style={{ padding: "36px", textAlign: "center", color: "var(--muted)" }}>
-            No matches match the selected filter criteria.
+            No games found.
           </div>
         )}
       </section>

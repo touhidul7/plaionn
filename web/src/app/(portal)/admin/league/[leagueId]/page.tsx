@@ -42,20 +42,23 @@ export default async function LeagueBackendPage({
     regsRes,
     rosterMembersRes,
     overridesRes,
-    eventsRes,
+    eventsRes, voidsRes, resultsRes, goaliesRes,
   ] = await Promise.all([
     supabase.from("seasons").select("id, name").eq("league_id", leagueId).order("name"),
     supabase.from("divisions").select("id, name, season_id, seasons(name)").eq("league_id", leagueId),
     supabase.from("team_entries").select("id, team_id, division_id, teams(id, name), divisions(id, name, seasons(name))").eq("league_id", leagueId),
-    supabase.from("games").select("id, starts_at, status, home_entry_id, away_entry_id, rink_id").eq("league_id", leagueId).order("starts_at", { ascending: false }).limit(40),
+    supabase.from("games").select("id, starts_at, status, home_entry_id, away_entry_id, rink_id, competition_stage, started_at").eq("league_id", leagueId).order("starts_at", { ascending: false }).limit(40),
     supabase.from("venues").select("id, name, time_zone, address").eq("league_id", leagueId),
     supabase.from("rinks").select("id, name, venue_id").eq("league_id", leagueId),
-    supabase.rpc("get_league_staff_members", { target_league: leagueId }),
-    supabase.from("season_settings").select("*").eq("league_id", leagueId).limit(1),
-    supabase.from("player_registrations").select("id, status, position, user_id, player_id, created_at").eq("league_id", leagueId),
+    access.supabase.rpc("get_league_staff_members", { target_league: leagueId }),
+    supabase.from("season_settings").select("*").eq("league_id", leagueId),
+    supabase.from("player_registrations").select("id, status, position, user_id, player_id, created_at, season_id").eq("league_id", leagueId),
     supabase.from("roster_memberships").select("id, player_id, team_entry_id, jersey_number, position, status").eq("league_id", leagueId),
     supabase.from("player_eligibility_overrides").select("id, reason, granted_at").eq("league_id", leagueId).is("revoked_at", null),
-    supabase.from("game_events").select("id, game_id, team_entry_id, event_kind, period, player_id, recorded_at").eq("league_id", leagueId).order("recorded_at", { ascending: true }),
+    supabase.from("game_events").select("id, game_id, team_entry_id, event_kind, period, player_id, assist_one_id, assist_two_id, clock_seconds_remaining, recorded_at").eq("league_id", leagueId).order("recorded_at", { ascending: true }),
+    supabase.from("game_event_voids").select("event_id").eq("league_id",leagueId),
+    supabase.from("game_results").select("game_id,status,submitted_by,home_score,away_score,shootout_home,shootout_away").eq("league_id",leagueId),
+    supabase.from("game_goalie_stints").select("game_id,team_entry_id,shots_against,goals_against").eq("league_id",leagueId),
   ]);
 
   const seasons = seasonsRes.data || [];
@@ -69,6 +72,7 @@ export default async function LeagueBackendPage({
   const teams = (teamsRes.data || []).map((t: any) => ({
     id: t.teams?.id || t.id,
     entry_id: t.id,
+    division_id: t.division_id,
     name: t.teams?.name || "Team",
     division_name: t.divisions?.name || "Division",
     season_name: t.divisions?.seasons?.name || "Winter 2026",
@@ -77,21 +81,41 @@ export default async function LeagueBackendPage({
   const teamNameMap = new Map(teams.map((t) => [t.entry_id, t.name]));
   const rinkNameMap = new Map((rinksRes.data || []).map((r) => [r.id, r.name]));
 
-  const rawEvents = eventsRes.data || [];
+  const voidIds = new Set(voidsRes.data?.map(v=>v.event_id));
+  const rawEvents = (eventsRes.data || []).filter(e=>!voidIds.has(e.id));
   const games = (gamesRes.data || []).map((g: any) => {
+    const result = resultsRes.data?.find(r=>r.game_id===g.id);
+    const divisionId = teams.find(t=>t.entry_id===g.home_entry_id)?.division_id;
+    const seasonId = divisions.find(d=>d.id===divisionId)?.season_id;
+    const format = settingsRes.data?.find(s=>s.season_id===seasonId);
+    const saves = (entry:string) => (goaliesRes.data || [])
+      .filter(r=>r.game_id===g.id && r.team_entry_id===entry)
+      .reduce((sum,r)=>sum+r.shots_against-r.goals_against,0);
     const gameGoals = rawEvents.filter((e: any) => e.game_id === g.id && e.event_kind === "goal");
     const homeScore = gameGoals.filter((e: any) => e.team_entry_id === g.home_entry_id).length;
     const awayScore = gameGoals.filter((e: any) => e.team_entry_id === g.away_entry_id).length;
     return {
       id: g.id,
       starts_at: g.starts_at,
-      status: g.status,
+      stage:g.competition_stage,
+      zone:venuesRes.data?.find(v=>v.id===rinksRes.data?.find(r=>r.id===g.rink_id)?.venue_id)?.time_zone,
+      status: result?.status==="approved" ? "final" : result?.status==="pending" ? "pending"
+        : g.status==="scheduled" && (g.started_at || result?.status==="correction") ? "in_progress" : g.status,
+      shootout: result?.shootout_home && result.status!=="correction" ? {
+        home:result.shootout_home.split("1").length-1, away:result.shootout_away.split("1").length-1,
+      } : null,
+      correction: result?.status==="correction",
+      canReview: result?.status==="pending" && result.submitted_by!==access.user?.id,
+      periodCount: format?.period_count ?? 3,
+      periodMinutes: format?.period_minutes ?? 20,
+      homeSaves: saves(g.home_entry_id),
+      awaySaves: saves(g.away_entry_id),
       home_entry_id: g.home_entry_id,
       away_entry_id: g.away_entry_id,
       home_name: teamNameMap.get(g.home_entry_id) || "Home Team",
       away_name: teamNameMap.get(g.away_entry_id) || "Away Team",
-      home_score: homeScore,
-      away_score: awayScore,
+      home_score: result && result.status!=="correction" ? result.home_score : homeScore,
+      away_score: result && result.status!=="correction" ? result.away_score : awayScore,
       rink_name: rinkNameMap.get(g.rink_id) || "Rink 1",
     };
   });
@@ -116,6 +140,7 @@ export default async function LeagueBackendPage({
 
   const registrations = rawRegs.map((r: any) => ({
     id: r.id,
+    seasonId:r.season_id,
     playerName: playerNameMap.get(r.player_id) || "Registered Player",
     position: r.position,
     status: r.status,
@@ -158,6 +183,15 @@ export default async function LeagueBackendPage({
     } catch {}
   }
 
+  const fullAccess = access.canAdministerLeague(leagueId);
+  const [{data:contacts},{data:receipts,error:paymentError},{data:inbox}] = await Promise.all([
+    supabase.from("roster_contacts").select("membership_id,email").in("membership_id",rawRoster.map(r=>r.id)),
+    supabase.from("league_receipts").select("*").eq("league_id",leagueId).order("recorded_at",{ascending:false}),
+    supabase.from("sandbox_inbox").select("recipient,subject,created_at").eq("league_id",leagueId).order("created_at",{ascending:false}),
+  ]);
+  if (paymentError && fullAccess) throw new Error("Could not load payment history.");
+  const paid = (entry:string,player:string|null) => (receipts||[]).reduce((total,row)=>
+    row.team_entry_id===entry && row.player_id===player ? total+row.cents : total,0);
   const teamsWithBilling = teams.map((t) => {
     const cfg = teamBillingMap.get(t.entry_id);
     return {
@@ -166,7 +200,7 @@ export default async function LeagueBackendPage({
       teamFeeCents: Number(cfg?.teamFeeCents || 0),
       playerFeeCents: Number(cfg?.playerFeeCents || 0),
       managerEmail: cfg?.managerEmail || "",
-      paidCents: Number(cfg?.paidCents || 0),
+      paidCents: Number(cfg?.paidCents || 0) + paid(t.entry_id,null),
       ghlInvoiceId: cfg?.ghlInvoiceId || null,
     };
   });
@@ -177,13 +211,13 @@ export default async function LeagueBackendPage({
       id: r.id,
       playerId: r.player_id,
       playerName: playerNameMap.get(r.player_id) || "Roster Player",
-      email: meta?.email || "",
+      email: contacts?.find(c=>c.membership_id===r.id)?.email ?? meta?.email ?? "",
       teamEntryId: r.team_entry_id,
       teamName: teamNameMap.get(r.team_entry_id) || "Assigned Team",
       jerseyNumber: r.jersey_number,
       position: r.position || "F",
       status: r.status || "active",
-      paidCents: Number(meta?.paidCents || 0),
+      paidCents: Number(meta?.paidCents || 0) + paid(r.team_entry_id,r.player_id),
     };
   });
 
@@ -204,6 +238,12 @@ export default async function LeagueBackendPage({
       season: league.season,
       teams: teamsWithBilling.length,
     },
+    schedulerOnly: !fullAccess,
+    sandbox: league.sandbox,
+    primaryHost:league.domain, verified:league.verified, fallbackHost:league.fallbackSubdomain,
+    platformAccess:access.isPlatformAdmin, commissioner:staff.find((r:{role:string})=>r.role==="commissioner")?.email || league.commissioner,
+    inbox:inbox || [], receipts:receipts || [],
+    staffError:Boolean(staffRes.error), rinkError:Boolean(rinksRes.error || venuesRes.error),
     allLeagues: leagues.map((l) => ({ id: l.id, name: l.name })),
     seasons,
     divisions,
@@ -222,5 +262,11 @@ export default async function LeagueBackendPage({
     initialCustomDomain,
   };
 
+  if (!fullAccess) {
+    adminData.teams=teams;
+    adminData.rosterPlayers=[]; adminData.staff=[]; adminData.registrations=[];
+    adminData.receipts=[]; adminData.inbox=[]; adminData.commissioner="";
+    adminData.settings=null; adminData.gameEvents=[];
+  }
   return <LeagueAdminShell data={adminData} initialTab={tab || "overview"} />;
 }

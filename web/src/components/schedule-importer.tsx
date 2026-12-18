@@ -1,11 +1,14 @@
 "use client";
 
+import { ArenaForm } from "./league-controls";
+import { useRouter } from "next/navigation";
 import React, { useState, useRef } from "react";
 import { bulkImportScheduleAction, type BulkImportItem } from "@/app/(portal)/schedule/import-schedule-action";
 import type { Entry, Rink, Venue } from "@/lib/schedule-schema";
 
 interface ScheduleImporterProps {
   leagueId: string;
+  canCreate?:boolean;
   entries: Entry[];
   venues: Venue[];
   rinks: Rink[];
@@ -26,7 +29,7 @@ interface ParsedGameRow {
   errorMessage?: string;
 }
 
-export function ScheduleImporter({ leagueId, entries, venues, rinks }: ScheduleImporterProps) {
+export function ScheduleImporter({ leagueId, entries, venues, rinks, canCreate=true }: ScheduleImporterProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [pastedText, setPastedText] = useState("");
   const [parsedRows, setParsedRows] = useState<ParsedGameRow[]>([]);
@@ -35,34 +38,32 @@ export function ScheduleImporter({ leagueId, entries, venues, rinks }: ScheduleI
   const [importLogs, setImportLogs] = useState<string[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const defaultRink = rinks[0] || null;
+  const router=useRouter();
+  const [mapping,setMapping]=useState<Record<string,string>>({});
+  const [mappingOpen,openMapping]=useState(false);
+  const defaultRink = rinks.length===1 ? rinks[0] : null;
 
   // Matching helper for team names
   const matchTeam = (raw: string): Entry | null => {
     if (!raw) return null;
     const clean = raw.trim().toLowerCase();
     // exact match
-    const exact = entries.find(e => e.label.toLowerCase() === clean);
-    if (exact) return exact;
-    // partial contains
-    const partial = entries.find(e => e.label.toLowerCase().includes(clean) || clean.includes(e.label.toLowerCase()));
-    if (partial) return partial;
-    return null;
+    const exact = entries.filter(e => e.label.toLowerCase() === clean);
+    if (exact.length===1) return exact[0];
+    const matches=entries.filter(e=>e.label.split(" (")[0].toLowerCase()===clean);
+    return matches.length===1 ? matches[0] : null;
   };
 
-  // Matching helper for rink
-  const matchRink = (raw?: string): Rink | null => {
+  const label=(r:Rink)=>[venues.find(v=>v.id===r.venue_id)?.name,r.name].join(" - ");
+  const matchRink = (raw:string, mapped:Record<string,string>) => {
+    if (mapped[raw]) return rinks.find(r=>r.id===mapped[raw]);
     if (!raw) return defaultRink;
-    const clean = raw.trim().toLowerCase();
-    const found = rinks.find(r => {
-      const v = venues.find(ven => ven.id === r.venue_id);
-      const fullName = `${v?.name ?? ""} ${r.name}`.toLowerCase();
-      return r.name.toLowerCase().includes(clean) || fullName.includes(clean);
-    });
-    return found || defaultRink;
+    const key=(value:string)=>value.toLowerCase().replace(/[\s–—-]+/g," ").trim();
+    const matches=rinks.filter(r=>key(label(r))===key(raw) || key(r.name)===key(raw));
+    return matches.length===1 ? matches[0] : null;
   };
 
-  const parseCsvLines = (text: string) => {
+  const parseCsvLines = (text: string,mapped=mapping) => {
     const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
     if (lines.length === 0) {
       setParsedRows([]);
@@ -70,14 +71,14 @@ export function ScheduleImporter({ leagueId, entries, venues, rinks }: ScheduleI
     }
 
     const rows: ParsedGameRow[] = [];
-    const isHeader = lines[0].toLowerCase().includes("home") || lines[0].toLowerCase().includes("date");
+    const isHeader = /^date[,\t]/i.test(lines[0]);
     const startIndex = isHeader ? 1 : 0;
 
     for (let i = startIndex; i < lines.length; i++) {
       const line = lines[i];
       // Split by comma or tab
       const parts = line.includes("\t") ? line.split("\t") : line.split(",");
-      if (parts.length < 4) continue;
+
 
       const dateStr = parts[0]?.trim() || "";
       const timeStr = parts[1]?.trim() || "";
@@ -88,11 +89,12 @@ export function ScheduleImporter({ leagueId, entries, venues, rinks }: ScheduleI
 
       const matchedHome = matchTeam(homeRaw);
       const matchedAway = matchTeam(awayRaw);
-      const matchedRink = matchRink(rinkRaw);
-      const duration = parseInt(durStr, 10) || 60;
+      const matchedRink = matchRink(rinkRaw,mapped);
+      const duration = Number(durStr);
 
       let error = "";
-      if (!dateStr) error = "Missing Date";
+      if (!Number.isInteger(duration) || duration<15 || duration>360) error="Check duration";
+      else if (!dateStr) error = "Missing Date";
       else if (!timeStr) error = "Missing Time";
       else if (!matchedHome) error = `Unknown Home Team "${homeRaw}"`;
       else if (!matchedAway) error = `Unknown Away Team "${awayRaw}"`;
@@ -181,7 +183,7 @@ export function ScheduleImporter({ leagueId, entries, venues, rinks }: ScheduleI
 
   const handleStartImport = async () => {
     const readyRows = parsedRows.filter(r => r.status === "ready" && r.homeEntryId && r.awayEntryId && r.rinkId);
-    if (readyRows.length === 0) return;
+    if (readyRows.length === 0 || readyRows.length!==parsedRows.length) return;
 
     setIsImporting(true);
     setImportProgress({ current: 0, total: readyRows.length, success: 0, failed: 0 });
@@ -204,9 +206,10 @@ export function ScheduleImporter({ leagueId, entries, venues, rinks }: ScheduleI
       });
 
       if (res.success) {
-        logs.push(`✅ Successfully imported ${res.importedCount} game(s) into database schedule.`);
+        router.refresh();
+        logs.push(`Successfully imported ${res.importedCount} games. ${readyRows.length-res.importedCount} already scheduled.`);
         if (res.errors.length > 0) {
-          res.errors.forEach((e) => logs.push(`⚠️ ${e}`));
+          res.errors.forEach((e) => logs.push(`${e}`));
         }
         setImportProgress({
           current: readyRows.length,
@@ -215,7 +218,7 @@ export function ScheduleImporter({ leagueId, entries, venues, rinks }: ScheduleI
           failed: res.errors.length,
         });
       } else {
-        logs.push(`❌ Import failed: ${res.errors.join(", ") || "Unknown error"}`);
+        logs.push(`Import failed: ${res.errors.join(", ") || "Unknown error"}`);
         setImportProgress({
           current: readyRows.length,
           total: readyRows.length,
@@ -224,7 +227,7 @@ export function ScheduleImporter({ leagueId, entries, venues, rinks }: ScheduleI
         });
       }
     } catch (err: any) {
-      logs.push(`❌ Import error: ${err.message || "Failed to execute bulk import"}`);
+      logs.push(`Import error: ${err.message || "Failed to execute bulk import"}`);
       setImportProgress({
         current: readyRows.length,
         total: readyRows.length,
@@ -242,19 +245,19 @@ export function ScheduleImporter({ leagueId, entries, venues, rinks }: ScheduleI
       <button
         type="button"
         onClick={() => setIsOpen(true)}
-        className="button primary"
+        className="button button-outline"
         style={{
           display: "inline-flex",
           alignItems: "center",
           gap: "8px",
           fontWeight: 700,
-          background: "var(--lime)",
-          color: "#081017",
+          background: "#ffffff",
+          color: "#155bc4",
           padding: "8px 16px",
           borderRadius: "8px",
         }}
       >
-        <span>📥 Bulk Schedule Importer</span>
+        <span>Import schedule</span>
       </button>
 
       {isOpen && (
@@ -275,8 +278,8 @@ export function ScheduleImporter({ leagueId, entries, venues, rinks }: ScheduleI
         >
           <div
             style={{
-              background: "#0c1822",
-              border: "1px solid #1f394d",
+              background: "#ffffff",
+              border: "1px solid #eef2f7",
               borderRadius: "16px",
               width: "100%",
               maxWidth: "880px",
@@ -295,8 +298,8 @@ export function ScheduleImporter({ leagueId, entries, venues, rinks }: ScheduleI
                 <span style={{ fontSize: "11px", fontWeight: 800, color: "var(--lime)", letterSpacing: "1px" }}>
                   COMMISSIONER UTILITY
                 </span>
-                <h2 style={{ margin: "4px 0 0", fontSize: "20px", color: "#f0f4f8" }}>
-                  Bulk Import Match Schedule (CSV / Excel)
+                <h2 style={{ margin: "4px 0 0", fontSize: "20px", color: "#182433" }}>
+                  Import schedule
                 </h2>
                 <p style={{ margin: "4px 0 0", fontSize: "13px", color: "var(--muted)" }}>
                   Upload a spreadsheet or paste rows with Date, Time, Home Team, Away Team, and Rink.
@@ -312,7 +315,7 @@ export function ScheduleImporter({ leagueId, entries, venues, rinks }: ScheduleI
                 className="button button-sm button-outline"
                 style={{ fontSize: "18px", padding: "4px 10px" }}
               >
-                ✕
+                Close
               </button>
             </div>
 
@@ -345,7 +348,7 @@ export function ScheduleImporter({ leagueId, entries, venues, rinks }: ScheduleI
                   className="button button-sm button-outline"
                   style={{ fontSize: "12px" }}
                 >
-                  📄 Download CSV Template
+                  Download CSV Template
                 </button>
                 <input
                   ref={fileInputRef}
@@ -360,7 +363,7 @@ export function ScheduleImporter({ leagueId, entries, venues, rinks }: ScheduleI
                   className="button button-sm primary"
                   style={{ fontSize: "12px" }}
                 >
-                  📁 Select CSV File
+                  Select CSV File
                 </button>
               </div>
             </div>
@@ -380,10 +383,10 @@ export function ScheduleImporter({ leagueId, entries, venues, rinks }: ScheduleI
                 rows={4}
                 style={{
                   width: "100%",
-                  background: "#081017",
-                  border: "1px solid #1f394d",
+                  background: "#ffffff",
+                  border: "1px solid #eef2f7",
                   borderRadius: "8px",
-                  color: "#f0f4f8",
+                  color: "#182433",
                   padding: "10px",
                   fontFamily: "monospace",
                   fontSize: "12.5px",
@@ -392,6 +395,7 @@ export function ScheduleImporter({ leagueId, entries, venues, rinks }: ScheduleI
             </div>
 
             {/* Preview Table */}
+            {mappingOpen && (canCreate ? <ArenaForm leagueId={leagueId} venues={venues}/> : <p>Ask the commissioner to create the rink, then choose it in the list.</p>)}
             {parsedRows.length > 0 && (
               <div>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
@@ -399,13 +403,13 @@ export function ScheduleImporter({ leagueId, entries, venues, rinks }: ScheduleI
                     Parsed Games Preview ({parsedRows.length} rows, {parsedRows.filter(r => r.status === "ready").length} ready to import)
                   </span>
                   {parsedRows.some(r => r.status === "error") && (
-                    <span style={{ fontSize: "11px", color: "#f87171", fontWeight: 600 }}>
-                      ⚠️ {parsedRows.filter(r => r.status === "error").length} rows contain issues
+                    <span style={{ fontSize: "11px", color: "#b42318", fontWeight: 600 }}>
+                      {parsedRows.filter(r => r.status === "error").length} rows contain issues
                     </span>
                   )}
                 </div>
 
-                <div style={{ maxHeight: "240px", overflowY: "auto", border: "1px solid #1f394d", borderRadius: "8px" }}>
+                <div style={{ maxHeight: "240px", overflowY: "auto", border: "1px solid #eef2f7", borderRadius: "8px" }}>
                   <table className="table" style={{ width: "100%", margin: 0, fontSize: "12px" }}>
                     <thead>
                       <tr>
@@ -423,21 +427,31 @@ export function ScheduleImporter({ leagueId, entries, venues, rinks }: ScheduleI
                           <td>{r.date}</td>
                           <td>{r.time}</td>
                           <td>
-                            <strong style={{ color: r.homeEntryId ? "var(--text)" : "#f87171" }}>
+                            <strong style={{ color: r.homeEntryId ? "var(--text)" : "#b42318" }}>
                               {r.homeRaw}
                             </strong>
                           </td>
                           <td>
-                            <strong style={{ color: r.awayEntryId ? "var(--text)" : "#f87171" }}>
+                            <strong style={{ color: r.awayEntryId ? "var(--text)" : "#b42318" }}>
                               {r.awayRaw}
                             </strong>
                           </td>
                           <td style={{ color: "var(--muted)" }}>
-                            {r.rinkRaw || defaultRink?.name || "Rink 1"}
+                            {r.rinkRaw || defaultRink?.name || "Rink required"}
+                            {(!r.rinkId || mapping[r.rinkRaw||""]) && <div>
+                              <button type="button" onClick={()=>openMapping(true)}>Create or Map Rink</button>
+                              <select aria-label="Map rink" value={r.rinkId||""} onChange={e=>{
+                                const next={...mapping,[r.rinkRaw||""]:e.target.value};
+                                setMapping(next);parseCsvLines(pastedText,next);
+                              }}>
+                                <option value="">Choose rink</option>
+                                {rinks.map(pad=><option key={pad.id} value={pad.id}>{label(pad)}</option>)}
+                              </select>
+                            </div>}
                           </td>
                           <td style={{ textAlign: "right" }}>
                             {r.status === "ready" ? (
-                              <span className="badge" style={{ background: "rgba(16, 185, 129, 0.2)", color: "#10b981", fontSize: "10px" }}>
+                              <span className="badge" style={{ background: "rgba(16, 185, 129, 0.2)", color: "#087548", fontSize: "10px" }}>
                                 READY
                               </span>
                             ) : (
@@ -456,15 +470,15 @@ export function ScheduleImporter({ leagueId, entries, venues, rinks }: ScheduleI
 
             {/* Import Progress & Logs */}
             {importProgress && (
-              <div style={{ padding: "12px", background: "#081017", borderRadius: "8px", border: "1px solid #1f394d" }}>
+              <div style={{ padding: "12px", background: "#ffffff", borderRadius: "8px", border: "1px solid #eef2f7" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", fontSize: "12px", marginBottom: "6px" }}>
                   <span>Import Progress: {importProgress.current} / {importProgress.total}</span>
                   <span>
-                    <strong style={{ color: "#10b981" }}>{importProgress.success} succeeded</strong>
+                    <strong style={{ color: "#087548" }}>{importProgress.success} succeeded</strong>
                     {importProgress.failed > 0 && <strong style={{ color: "#ef4444", marginLeft: "8px" }}>{importProgress.failed} failed</strong>}
                   </span>
                 </div>
-                <div style={{ height: "6px", background: "#1f394d", borderRadius: "3px", overflow: "hidden" }}>
+                <div style={{ height: "6px", background: "#eef2f7", borderRadius: "3px", overflow: "hidden" }}>
                   <div
                     style={{
                       height: "100%",
@@ -477,7 +491,7 @@ export function ScheduleImporter({ leagueId, entries, venues, rinks }: ScheduleI
                 {importLogs.length > 0 && (
                   <div style={{ marginTop: "10px", maxHeight: "120px", overflowY: "auto", fontSize: "11px", fontFamily: "monospace" }}>
                     {importLogs.map((log, i) => (
-                      <div key={i} style={{ color: log.startsWith("✅") ? "#a7f3d0" : "#fca5a5" }}>
+                      <div key={i} style={{ color: log.startsWith("Successfully") ? "#087548" : "#b42318" }}>
                         {log}
                       </div>
                     ))}
@@ -503,9 +517,9 @@ export function ScheduleImporter({ leagueId, entries, venues, rinks }: ScheduleI
               <button
                 type="button"
                 onClick={handleStartImport}
-                disabled={isImporting || parsedRows.filter(r => r.status === "ready").length === 0}
+                disabled={isImporting || !parsedRows.length || parsedRows.some(r=>r.status==="error")}
                 className="button primary"
-                style={{ fontWeight: 800, background: "var(--lime)", color: "#081017" }}
+                style={{ fontWeight: 800, background: "var(--lime)", color: "#182433" }}
               >
                 {isImporting
                   ? `Importing (${importProgress?.current ?? 0}/${importProgress?.total ?? 0})...`

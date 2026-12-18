@@ -1,4 +1,7 @@
 "use client";
+import {ReopenGameResultForm, ReviewGameResultForm, SubmitGameResultForm} from "@/components/scorekeeping-forms";
+import {cad,previewRoster} from "@/lib/admin-import";
+import {ArenaForm,PaymentHistory,type Receipt} from "./league-controls";
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
@@ -7,6 +10,7 @@ import { ScheduleImporter } from "@/components/schedule-importer";
 import { SeasonSettingsForm } from "@/components/season-settings-form";
 import { TheScoreClipsCarousel } from "@/components/thescore-clips";
 import {
+  simulateWaiverAction,
   addStaffMemberAction,
   removeStaffMemberAction,
   saveLeagueDomainAction,
@@ -17,8 +21,7 @@ import {
   createTeamAction,
   updateTeamAction,
   createRosterPlayerAction,
-  updateGameStatusAction,
-  recordGameGoalAction,
+  startLeagueGameAction,
   recordGamePlayEventAction,
   bulkImportTeamsAndRostersAction,
   saveLeagueBrandingAction,
@@ -28,6 +31,17 @@ import {
 } from "@/app/(portal)/admin/league/[leagueId]/admin-actions";
 
 export interface LeagueAdminData {
+  schedulerOnly:boolean;
+  sandbox:boolean;
+  primaryHost:string;
+  verified:boolean;
+  fallbackHost:string;
+  commissioner:string;
+  platformAccess:boolean;
+  staffError:boolean;
+  rinkError:boolean;
+  receipts:Receipt[];
+  inbox:{subject:string;recipient:string;created_at:string}[];
   league: {
     id: string;
     name: string;
@@ -42,6 +56,7 @@ export interface LeagueAdminData {
     entry_id: string;
     name: string;
     division_name: string;
+    division_id:string;
     season_name: string;
     paymentMethod?: "team_manager" | "players";
     teamFeeCents?: number;
@@ -65,6 +80,15 @@ export interface LeagueAdminData {
   games: {
     id: string;
     starts_at: string;
+    zone?:string;
+    stage?:string;
+    periodCount?:number;
+    periodMinutes?:number;
+    correction?:boolean;
+    shootout?:{home:number;away:number}|null;
+    canReview?:boolean;
+    homeSaves?:number;
+    awaySaves?:number;
     status: string;
     home_entry_id?: string;
     away_entry_id?: string;
@@ -78,7 +102,7 @@ export interface LeagueAdminData {
   venues: any[];
   rinks: any[];
   staff: { user_id: string; email: string; role: string }[];
-  registrations: { id: string; playerName: string; position: string; status: string; createdAt: string }[];
+  registrations: { id: string; seasonId:string; playerName: string; position: string; status: string; createdAt: string }[];
   rosterCount: number;
   overridesCount: number;
   settings?: any;
@@ -107,9 +131,24 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  // Instant client-side tab state so buttons never feel static or lag
-  const [activeTab, setActiveTab] = useState<string>(searchParams.get("tab") || initialTab);
+  useEffect(()=>{
+    const viewport=window.visualViewport;
+    function fitForm(){
+      const modal=document.querySelector<HTMLElement>(".admin-light [data-modal]");
+      if(modal && viewport){
+        modal.style.height=viewport.height+"px";
+        modal.style.top=viewport.offsetTop+"px";
+        modal.style.setProperty("--visible-height",viewport.height+"px");
+      }
+    }
+    viewport?.addEventListener("resize",fitForm);
+    return ()=>viewport?.removeEventListener("resize",fitForm);
+  },[]);
 
+  // Instant client-side tab state so buttons never feel static or lag
+  const [requestedTab, setActiveTab] = useState<string>(searchParams.get("tab") || initialTab);
+
+  const activeTab=data.schedulerOnly ? "schedule" : requestedTab;
   useEffect(() => {
     const tabFromUrl = searchParams.get("tab");
     if (tabFromUrl && tabFromUrl !== activeTab) {
@@ -154,10 +193,11 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
   const [scheduleDivisionFilter, setScheduleDivisionFilter] = useState<string>("all");
   const [scheduleTeamFilter, setScheduleTeamFilter] = useState<string>("all");
 
+  const defaultDivision = divisions.find(d=>d.id===selectedDivisionFilter)?.id || divisions[0]?.id || "";
   // Modal states
   const [showAddTeamModal, setShowAddTeamModal] = useState(false);
   const [newTeamName, setNewTeamName] = useState("");
-  const [newTeamDivisionId, setNewTeamDivisionId] = useState(divisions[0]?.id || "");
+  const [chosenNewTeamDivisionId, setNewTeamDivisionId] = useState(divisions[0]?.id || "");
   const [teamActionPending, setTeamActionPending] = useState(false);
   const [teamActionMsg, setTeamActionMsg] = useState<string | null>(null);
 
@@ -170,7 +210,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
     teamFeeDollars: string;
     playerFeeDollars: string;
     managerEmail: string;
-    paidDollars: string;
+
     createGhlInvoiceNow: boolean;
   } | null>(null);
 
@@ -183,7 +223,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
     jersey: string;
     position: string;
     status: "active" | "inactive";
-    paidDollars: string;
+
   } | null>(null);
 
   const [showAddSeasonModal, setShowAddSeasonModal] = useState(false);
@@ -203,7 +243,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
   const [showAddPlayerModal, setShowAddPlayerModal] = useState(false);
   const [newPlayerName, setNewPlayerName] = useState("");
   const [newPlayerEmail, setNewPlayerEmail] = useState("");
-  const [newPlayerTeamEntryId, setNewPlayerTeamEntryId] = useState(teams[0]?.entry_id || "");
+  const [chosenNewPlayerTeamEntryId, setNewPlayerTeamEntryId] = useState(teams[0]?.entry_id || "");
   const [newPlayerJersey, setNewPlayerJersey] = useState<string>("");
   const [newPlayerPosition, setNewPlayerPosition] = useState<string>("F");
   const [newPlayerStatus, setNewPlayerStatus] = useState<string>("active");
@@ -212,34 +252,47 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
 
   // Bulk Team & Roster Importer Modal State per Mark meeting
   const [showBulkRosterModal, setShowBulkRosterModal] = useState(false);
-  const [bulkRosterDivisionId, setBulkRosterDivisionId] = useState(divisions[0]?.id || "");
+  const [chosenBulkRosterDivisionId, setBulkRosterDivisionId] = useState(divisions[0]?.id || "");
   const [bulkRosterCsv, setBulkRosterCsv] = useState("");
   const [bulkRosterPending, setBulkRosterPending] = useState(false);
   const [bulkRosterMsg, setBulkRosterMsg] = useState<{ success: boolean; text: string } | null>(null);
 
   const [showAddGameModal, setShowAddGameModal] = useState(false);
-  const [gameHomeEntry, setGameHomeEntry] = useState(teams[0]?.entry_id || "");
-  const [gameAwayEntry, setGameAwayEntry] = useState(teams[1]?.entry_id || teams[0]?.entry_id || "");
+  const [chosenGameHomeEntry, setGameHomeEntry] = useState(teams[0]?.entry_id || "");
+  const [chosenGameAwayEntry, setGameAwayEntry] = useState(teams[1]?.entry_id || teams[0]?.entry_id || "");
   const [gameStartsAt, setGameStartsAt] = useState("");
-  const [gameRinkId, setGameRinkId] = useState(rinks[0]?.id || "");
+  const [chosenGameRinkId, setGameRinkId] = useState(rinks[0]?.id || "");
   const [gameActionPending, setGameActionPending] = useState(false);
   const [gameActionMsg, setGameActionMsg] = useState<string | null>(null);
 
-  // Embedded Game Centre Console State
+  const newTeamDivisionId = divisions.some(d=>d.id===chosenNewTeamDivisionId) ? chosenNewTeamDivisionId : defaultDivision;
+  const bulkRosterDivisionId = divisions.some(d=>d.id===chosenBulkRosterDivisionId) ? chosenBulkRosterDivisionId : defaultDivision;
+  const [waiverMessage,setWaiverMessage]=useState("");
+  const preview = previewRoster(bulkRosterCsv);
+  const newPlayerTeamEntryId = teams.find(t=>t.entry_id===chosenNewPlayerTeamEntryId)?.entry_id || teams[0]?.entry_id || "";
+  const gameHomeEntry = teams.find(t=>t.entry_id===chosenGameHomeEntry)?.entry_id || teams[0]?.entry_id || "";
+  const gameAwayEntry = teams.find(t=>t.entry_id===chosenGameAwayEntry)?.entry_id || teams[1]?.entry_id || "";
+  const gameRinkId = rinks.find(r=>r.id===chosenGameRinkId)?.id || rinks[0]?.id || "";
+  const gameVenue = venues.find(v=>v.id===rinks.find(r=>r.id===gameRinkId)?.venue_id);
+  const home = teams.find(t=>t.entry_id===gameHomeEntry);
+  const away = teams.find(t=>t.entry_id===gameAwayEntry);
+  const [duration,setDuration]=useState(60);
+  const [stage,setStage]=useState<"regular"|"playoffs">("regular");
+  // Embedded Game centre Console State
   const [selectedGameId, setSelectedGameId] = useState<string>(games[0]?.id || "");
   const [gameStatusPending, setGameStatusPending] = useState(false);
   const [gameStatusMsg, setGameStatusMsg] = useState<string | null>(null);
-  const [convenorEditUnlocked, setConvenorEditUnlocked] = useState(false);
+  const [eventKey, setEventKey] = useState("");
 
   // Popup Modal for Recording Events/Plays per Video 2 & Mark Meeting (Isolated Goalie & Skater data)
   const [showRecordPlayModal, setShowRecordPlayModal] = useState(false);
-  const [recordEventType, setRecordEventType] = useState<"goal" | "save" | "penalty">("goal");
+  const [recordEventType, setRecordEventType] = useState<"goal" | "penalty">("goal");
   const [recordEventTeamEntryId, setRecordEventTeamEntryId] = useState<string>("");
   const [recordEventPlayerId, setRecordEventPlayerId] = useState<string>("");
   const [recordAssistOneId, setRecordAssistOneId] = useState<string>("");
   const [recordAssistTwoId, setRecordAssistTwoId] = useState<string>("");
   const [recordPenaltyMinutes, setRecordPenaltyMinutes] = useState<number>(2);
-  const [recordGoalieId, setRecordGoalieId] = useState<string>("");
+
   const [recordEventPeriod, setRecordEventPeriod] = useState<number>(1);
   const [recordEventPending, setRecordEventPending] = useState(false);
   const [recordEventMsg, setRecordEventMsg] = useState<string | null>(null);
@@ -252,7 +305,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
 
   // Domain form state
   const [domainInput, setDomainInput] = useState(
-    data.initialCustomDomain || `${league.name.toLowerCase().replace(/[^a-z0-9]/g, "")}.com`
+    data.initialCustomDomain || ""
   );
   const [isDomainPending, setIsDomainPending] = useState(false);
   const [domainMsg, setDomainMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -283,18 +336,18 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
   const entriesForSchedule = teams.map((t) => ({
     id: t.entry_id,
     team_id: t.id,
-    division_id: divisions.find((d) => d.name === t.division_name)?.id || "",
+    division_id: t.division_id,
     label: `${t.name} (${t.division_name})`,
   }));
 
   const mainNavTabs = [
-    { key: "overview", label: "Overview", icon: "📊" },
-    { key: "seasons", label: "Seasons & Divisions", icon: "🏆", badge: seasons.length },
-    { key: "teams", label: "Teams", icon: "🏒", badge: teams.length },
-    { key: "rosters", label: "Players", icon: "👥", badge: rosterPlayers.length || rosterCount },
-    { key: "schedule", label: "Schedule", icon: "📅", badge: games.length },
-    { key: "gamecentre", label: "Game Centre", icon: "⏱️" },
-  ];
+    { key: "overview", label: "Overview" },
+    { key: "seasons", label: "Seasons & divisions" },
+    { key: "teams", label: "Teams" },
+    { key: "rosters", label: "Players" },
+    { key: "schedule", label: "Schedule" },
+    { key: "gamecentre", label: "Game centre" },
+  ].filter(item=>!data.schedulerOnly || item.key==="schedule");
 
   const handleAddStaff = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -456,6 +509,10 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
     if (!editTeamModal || !editTeamModal.name.trim()) return;
     setTeamActionPending(true);
     setTeamActionMsg(null);
+    if (editTeamModal.createGhlInvoiceNow && editTeamModal.paymentMethod==="team_manager" &&
+      !window.confirm("Create a GoHighLevel invoice for "+editTeamModal.managerEmail+" for "+cad(Math.round(Number(editTeamModal.teamFeeDollars)*100))+"?")) {
+        setTeamActionPending(false);return;
+    }
     const res = await updateTeamAction({
       leagueId: league.id,
       entryId: editTeamModal.entryId,
@@ -466,7 +523,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
     if (res.success) {
       const teamFeeCents = Math.round((parseFloat(editTeamModal.teamFeeDollars) || 0) * 100);
       const playerFeeCents = Math.round((parseFloat(editTeamModal.playerFeeDollars) || 0) * 100);
-      const paidCents = Math.round((parseFloat(editTeamModal.paidDollars) || 0) * 100);
+
       const billRes = await saveTeamBillingConfigAction({
         leagueId: league.id,
         entryId: editTeamModal.entryId,
@@ -475,8 +532,8 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
         teamFeeCents,
         playerFeeCents,
         managerEmail: editTeamModal.managerEmail,
-        paidCents,
-        createGhlInvoiceNow: editTeamModal.createGhlInvoiceNow,
+
+        createGhlInvoiceNow: editTeamModal.paymentMethod==="team_manager" && editTeamModal.createGhlInvoiceNow,
       });
       setTeamActionPending(false);
       if (billRes.success) {
@@ -496,7 +553,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
     if (!editPlayerModal || !editPlayerModal.name.trim()) return;
     setPlayerActionPending(true);
     setPlayerActionMsg(null);
-    const paidCents = Math.round((parseFloat(editPlayerModal.paidDollars) || 0) * 100);
+
     const res = await updateRosterPlayerAction({
       leagueId: league.id,
       rosterMembershipId: editPlayerModal.rosterMembershipId,
@@ -507,7 +564,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
       jersey: editPlayerModal.jersey ? parseInt(editPlayerModal.jersey, 10) : null,
       position: editPlayerModal.position,
       status: editPlayerModal.status,
-      paidCents,
+
     });
     setPlayerActionPending(false);
     if (res.success) {
@@ -575,14 +632,19 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
       setGameActionMsg("Home and away teams must be different.");
       return;
     }
+    if (!gameVenue || !home || !away || home.division_id!==away.division_id) {
+      setGameActionMsg("Choose teams in one division and a rink with a time zone.");return;
+    }
+    if (!window.confirm([home.name+" vs "+away.name, home.season_name+" · "+home.division_name,
+      gameVenue.name+" · "+rinks.find(r=>r.id===gameRinkId)?.name,
+      gameStartsAt.replace("T"," ")+" "+gameVenue.time_zone, duration+" minutes · "+(stage==="regular"?"Regular season":"Playoffs")].join("\n"))) return;
     setGameActionPending(true);
     setGameActionMsg(null);
     const res = await createGameAction({
       leagueId: league.id,
       homeEntryId: gameHomeEntry,
       awayEntryId: gameAwayEntry,
-      startsAt: new Date(gameStartsAt).toISOString(),
-      rinkId: gameRinkId || undefined,
+      localStart:gameStartsAt,duration,stage,status:"scheduled",rinkId:gameRinkId,
     });
     setGameActionPending(false);
     if (res.success) {
@@ -593,22 +655,21 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
     }
   };
 
-  const handleUpdateGameStatus = async (gameId: string, status: "scheduled" | "in_progress" | "final") => {
+  const handleStartGame = async (gameId: string) => {
     setGameStatusPending(true);
     setGameStatusMsg(null);
-    const res = await updateGameStatusAction({ leagueId: league.id, gameId, status });
-    setGameStatusPending(false);
-    if (res.success) {
-      setGameStatusMsg(`✓ Match status updated to ${status.toUpperCase()}`);
-      router.refresh();
-    } else {
-      setGameStatusMsg(res.message);
+    try {
+      const result = await startLeagueGameAction(league.id, gameId);
+      if (result.success) router.refresh();
+      else setGameStatusMsg(result.message);
+    } finally {
+      setGameStatusPending(false);
     }
   };
 
   const handleRecordPlay = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeSelectedGame || !recordEventTeamEntryId) return;
+    if (!activeSelectedGame || !recordEventTeamEntryId || activeSelectedGame.status!=="in_progress") return;
     if (recordEventType === "goal") {
       if (recordAssistOneId && recordAssistTwoId && recordAssistOneId === recordAssistTwoId) {
         setRecordEventMsg("Assist 1 and Assist 2 cannot be the same player.");
@@ -621,13 +682,16 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
     }
     setRecordEventPending(true);
     setRecordEventMsg(null);
-    const selectedPlayer = recordEventType === "save" ? recordGoalieId : recordEventPlayerId;
+    const clock = String(new FormData(e.currentTarget as HTMLFormElement).get("clock") || "");
+    const [minutes, seconds] = clock.split(":").map(Number);
     const res = await recordGamePlayEventAction({
       leagueId: league.id,
       gameId: activeSelectedGame.id,
       eventKind: recordEventType,
       teamEntryId: recordEventTeamEntryId,
-      playerId: selectedPlayer || undefined,
+      playerId: recordEventPlayerId,
+      clientEventId: eventKey,
+      clockSecondsRemaining: minutes * 60 + seconds,
       assistOneId: recordEventType === "goal" ? (recordAssistOneId || undefined) : undefined,
       assistTwoId: recordEventType === "goal" ? (recordAssistTwoId || undefined) : undefined,
       penaltyMinutes: recordEventType === "penalty" ? recordPenaltyMinutes : undefined,
@@ -639,7 +703,6 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
       setRecordEventPlayerId("");
       setRecordAssistOneId("");
       setRecordAssistTwoId("");
-      setRecordGoalieId("");
       router.refresh();
     } else {
       setRecordEventMsg(res.message);
@@ -653,7 +716,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
 
   const filteredTeams = selectedDivisionFilter === "all"
     ? teams
-    : teams.filter((t) => t.division_name === selectedDivisionFilter);
+    : teams.filter((t) => t.division_id === selectedDivisionFilter);
 
   const filteredRoster = rosterPlayers.filter((p) => {
     const parentTeam = teams.find((t) => t.entry_id === p.teamEntryId);
@@ -682,24 +745,23 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
     : [];
 
   const homeTeamPlayers = activeSelectedGame?.home_entry_id
-    ? rosterPlayers.filter((p) => p.teamEntryId === activeSelectedGame.home_entry_id)
+    ? rosterPlayers.filter((p) => p.status === "active" && p.teamEntryId === activeSelectedGame.home_entry_id)
     : [];
   const awayTeamPlayers = activeSelectedGame?.away_entry_id
-    ? rosterPlayers.filter((p) => p.teamEntryId === activeSelectedGame.away_entry_id)
+    ? rosterPlayers.filter((p) => p.status === "active" && p.teamEntryId === activeSelectedGame.away_entry_id)
     : [];
 
-  const homeTeamGoalies = homeTeamPlayers.filter((p) => p.position === "G");
-  const awayTeamGoalies = awayTeamPlayers.filter((p) => p.position === "G");
+  const regulationPeriods = activeSelectedGame?.periodCount ?? 3;
 
-  const leagueSlug = league.name.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 10);
+
   const publicScheduleUrl = `/api/switch-league?league=${league.id}&redirect=/schedule`;
 
   return (
-    <div
+    <div className="admin-light" data-scheduler={data.schedulerOnly}
       style={{
         minHeight: "100vh",
-        background: "#060d13",
-        color: "#f0f4f8",
+        background: "#ffffff",
+        color: "#182433",
         width: "100%",
       }}
     >
@@ -709,15 +771,15 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
           position: "sticky",
           top: 0,
           zIndex: 40,
-          background: "#081017",
+          background: "#ffffff",
           boxShadow: "0 4px 20px rgba(0, 0, 0, 0.4)",
         }}
       >
         {/* Top Header Row with Left-Aligned Title + League Switcher & Top-Right Tools */}
         <header
           style={{
-            background: "#081017",
-            borderBottom: "1px solid #162634",
+            background: "#ffffff",
+            borderBottom: "1px solid #dce3eb",
           }}
         >
         <div
@@ -747,25 +809,25 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
               fontSize: "12px",
               fontWeight: 700,
               padding: "7px 12px",
-              background: "#101d27",
-              border: "1px solid #1e3347",
+              background: "#f7f9fc",
+              border: "1px solid #cbd5e1",
               borderRadius: "8px",
               whiteSpace: "nowrap",
               flexShrink: 0,
             }}
           >
-            ← Leagues
+            Leagues
           </Link>
 
-          <div style={{ width: "1px", height: "24px", background: "#162634", flexShrink: 0 }} />
+          <div style={{ width: "1px", height: "24px", background: "#dce3eb", flexShrink: 0 }} />
 
           <div
             style={{
               width: "36px",
               height: "36px",
               borderRadius: "8px",
-              background: primaryColor,
-              color: "#081017",
+              background: "#155bc4",
+              color: "#fff",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -783,9 +845,9 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                 value={league.id}
                 onChange={(e) => router.push(`/admin/league/${e.target.value}`)}
                 style={{
-                  background: "#0d1b26",
-                  color: "#ffffff",
-                  border: "1px solid #1e3347",
+                  background: "#ffffff",
+                  color: "#182433",
+                  border: "1px solid #cbd5e1",
                   borderRadius: "8px",
                   padding: "6px 12px",
                   fontSize: "15px",
@@ -796,13 +858,13 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                 title="Switch Active League"
               >
                 {allLeagues.map((l) => (
-                  <option key={l.id} value={l.id} style={{ background: "#081017", color: "#fff" }}>
+                  <option key={l.id} value={l.id} style={{ background: "#ffffff", color: "#182433" }}>
                     {l.name}
                   </option>
                 ))}
               </select>
             ) : (
-              <span style={{ fontSize: "16px", fontWeight: 800, color: "#ffffff", whiteSpace: "nowrap" }}>
+              <span style={{ fontSize: "16px", fontWeight: 800, color: "#182433", whiteSpace: "normal" }}>
                 {league.name}
               </span>
             )}
@@ -811,7 +873,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
               style={{
                 fontSize: "10px",
                 fontWeight: 800,
-                color: primaryColor,
+                color: "#155bc4",
                 letterSpacing: "0.5px",
                 background: "rgba(255, 255, 255, 0.06)",
                 padding: "3px 8px",
@@ -836,7 +898,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
             style={{ fontSize: "12px", padding: "7px 14px", textDecoration: "none", whiteSpace: "nowrap" }}
             title="Open the front-end schedule for this league"
           >
-            Public Schedule ↗
+            Public schedule
           </a>
 
           <button
@@ -847,9 +909,9 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
               alignItems: "center",
               gap: "6px",
               padding: "7px 14px",
-              background: activeTab === "settings" ? primaryColor : "#101d27",
-              color: activeTab === "settings" ? "#081017" : "#f0f4f8",
-              border: "1px solid #1e3347",
+              background: activeTab === "settings" ? "#155bc4" : "#f7f9fc",
+              color: activeTab === "settings" ? "#ffffff" : "#182433",
+              border: "1px solid #cbd5e1",
               borderRadius: "8px",
               fontSize: "12.5px",
               fontWeight: 700,
@@ -857,9 +919,9 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
               transition: "all 0.15s ease",
               whiteSpace: "nowrap",
             }}
-            title="League Settings & Branding"
+            hidden={data.schedulerOnly} title="League Settings & Branding"
           >
-            <span>⚙️</span>
+
             <span>Settings</span>
           </button>
         </div>
@@ -870,8 +932,8 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
       <nav
         className="admin-nav-desktop"
         style={{
-          background: "#091219",
-          borderBottom: "1px solid #162634",
+          background: "#ffffff",
+          borderBottom: "1px solid #dce3eb",
         }}
       >
         <div
@@ -898,9 +960,9 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                 gap: "8px",
                 padding: "12px 16px",
                 border: "none",
-                borderBottom: isActive ? `3px solid ${primaryColor}` : "3px solid transparent",
+                borderBottom: isActive ? `3px solid #155bc4` : "3px solid transparent",
                 background: "transparent",
-                color: isActive ? "#ffffff" : "#94a3b8",
+                color: isActive ? "#155bc4" : "#475569",
                 fontSize: "13px",
                 fontWeight: isActive ? 800 : 600,
                 cursor: "pointer",
@@ -908,22 +970,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                 transition: "all 0.15s ease",
               }}
             >
-              <span>{item.icon}</span>
               <span>{item.label}</span>
-              {item.badge !== undefined && (
-                <span
-                  style={{
-                    fontSize: "10px",
-                    padding: "1px 6px",
-                    borderRadius: "10px",
-                    fontWeight: 700,
-                    background: isActive ? primaryColor : "rgba(255,255,255,0.08)",
-                    color: isActive ? "#081017" : "var(--muted)",
-                  }}
-                >
-                  {item.badge}
-                </span>
-              )}
             </button>
           );
         })}
@@ -940,9 +987,9 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
             display: "inline-flex",
             alignItems: "center",
             gap: "8px",
-            background: "#101d27",
-            color: "#ffffff",
-            border: "1px solid #1e3347",
+            background: "#f7f9fc",
+            color: "#182433",
+            border: "1px solid #cbd5e1",
             borderRadius: "8px",
             padding: "8px 12px",
             fontSize: "13px",
@@ -953,8 +1000,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
           <span>☰</span>
           <span>Menu</span>
         </button>
-        <span style={{ fontSize: "12.5px", fontWeight: 700, color: primaryColor }}>
-          {mainNavTabs.find((t) => t.key === activeTab)?.icon}{" "}
+        <span style={{ fontSize: "12.5px", fontWeight: 700, color: "#155bc4" }}>
           {mainNavTabs.find((t) => t.key === activeTab)?.label || (activeTab === "settings" ? "Settings" : "Overview")}
           {seasons[0]?.name ? ` · ${seasons[0].name}` : ""}
         </span>
@@ -976,8 +1022,8 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
               width: "280px",
               maxWidth: "85vw",
               height: "100%",
-              background: "#081017",
-              borderRight: "1px solid #162634",
+              background: "#ffffff",
+              borderRight: "1px solid #dce3eb",
               padding: "18px 14px",
               display: "flex",
               flexDirection: "column",
@@ -987,16 +1033,16 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
             onClick={(e) => e.stopPropagation()}
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
-              <strong style={{ fontSize: "14px", color: primaryColor }}>{league.name}</strong>
+              <strong style={{ fontSize: "14px", color: "#155bc4" }}>{league.name}</strong>
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
-                style={{ background: "none", border: "none", color: "#94a3b8", fontSize: "20px", cursor: "pointer" }}
+                style={{ background: "none", border: "none", color: "#475569", fontSize: "20px", cursor: "pointer" }}
               >
-                ✕
+                Close
               </button>
             </div>
-            {[...mainNavTabs, { key: "settings", label: "Settings", icon: "⚙️" }].map((item) => {
+            {(data.schedulerOnly ? mainNavTabs : [...mainNavTabs, { key: "settings", label: "Settings" }]).map((item) => {
               const isActive = activeTab === item.key;
               return (
                 <button
@@ -1012,16 +1058,15 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                     justifyContent: "space-between",
                     padding: "12px 14px",
                     borderRadius: "8px",
-                    border: isActive ? `1px solid ${primaryColor}` : "1px solid transparent",
+                    border: isActive ? `1px solid #155bc4` : "1px solid transparent",
                     background: isActive ? "rgba(199, 244, 80, 0.12)" : "#0d1b24",
-                    color: isActive ? "#ffffff" : "#94a3b8",
+                    color: isActive ? "#155bc4" : "#475569",
                     fontSize: "14px",
                     fontWeight: isActive ? 800 : 600,
                     cursor: "pointer",
                   }}
                 >
-                  <span>{item.icon} {item.label}</span>
-                  {"badge" in item && item.badge !== undefined && <span className="badge">{item.badge}</span>}
+                  <span>{item.label}</span>
                 </button>
               );
             })}
@@ -1032,9 +1077,11 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
 
       {/* Main Content Area - Full width with clean 1-inch padding */}
       <main className="admin-main-inner" style={{ padding: "24px 48px", maxWidth: "1360px", margin: "0 auto" }}>
+        {data.sandbox && <p className="test-mode">Test mode · Live billing and outbound email are off.</p>}
         {/* Tab 1: Overview */}
         {activeTab === "overview" && (
           <div style={{ display: "flex", flexDirection: "column", gap: "22px" }}>
+            <div><button className="button primary" disabled={teams.length<2} onClick={()=>setShowAddGameModal(true)}>Add game</button></div>
             {/* Quick Stats Grid: Teams, Players, Games this week, Collected, Outstanding */}
             {(() => {
               const nowMs = Date.now();
@@ -1050,36 +1097,34 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
               const totalOutstandingCents = Math.max(0, totalFeeCents - totalCollectedCents);
 
               return (
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: "12px" }}>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))", gap: "12px" }}>
                   <button
                     type="button"
                     onClick={() => setTab("teams")}
-                    style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "4px", width: "100%", textAlign: "left", cursor: "pointer", background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", padding: "16px" }}
+                    style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "4px", width: "100%", textAlign: "left", cursor: "pointer", background: "#ffffff", border: "1px solid #dce3eb", borderRadius: "12px", padding: "16px" }}
                   >
                     <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>Teams</span>
-                    <div style={{ fontSize: "24px", fontWeight: 900, color: primaryColor }}>
+                    <div style={{ fontSize: "24px", fontWeight: 900, color: "#155bc4" }}>
                       {teams.length}
                     </div>
-                    <span style={{ fontSize: "11px", color: "var(--muted)" }}>Across {divisions.length} divisions</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setTab("rosters")}
-                    style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "4px", width: "100%", textAlign: "left", cursor: "pointer", background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", padding: "16px" }}
+                    style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "4px", width: "100%", textAlign: "left", cursor: "pointer", background: "#ffffff", border: "1px solid #dce3eb", borderRadius: "12px", padding: "16px" }}
                   >
                     <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>Players</span>
-                    <div style={{ fontSize: "24px", fontWeight: 900, color: "#f0f4f8" }}>
+                    <div style={{ fontSize: "24px", fontWeight: 900, color: "#182433" }}>
                       {rosterPlayers.length || rosterCount}
                     </div>
-                    <span style={{ fontSize: "11px", color: "var(--muted)" }}>Active roster entries</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setTab("schedule")}
-                    style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "4px", width: "100%", textAlign: "left", cursor: "pointer", background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", padding: "16px" }}
+                    style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "4px", width: "100%", textAlign: "left", cursor: "pointer", background: "#ffffff", border: "1px solid #dce3eb", borderRadius: "12px", padding: "16px" }}
                   >
                     <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>Games this week</span>
-                    <div style={{ fontSize: "24px", fontWeight: 900, color: "#38bdf8" }}>
+                    <div style={{ fontSize: "24px", fontWeight: 900, color: "#075f99" }}>
                       {gamesThisWeek}
                     </div>
                     <span style={{ fontSize: "11px", color: "var(--muted)" }}>{games.length} total scheduled</span>
@@ -1087,137 +1132,26 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                   <button
                     type="button"
                     onClick={() => setTab("teams")}
-                    style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "4px", width: "100%", textAlign: "left", cursor: "pointer", background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", padding: "16px" }}
+                    style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "4px", width: "100%", textAlign: "left", cursor: "pointer", background: "#ffffff", border: "1px solid #dce3eb", borderRadius: "12px", padding: "16px" }}
                   >
                     <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>Collected</span>
-                    <div style={{ fontSize: "24px", fontWeight: 900, color: "#34d399" }}>
-                      ${(totalCollectedCents / 100).toFixed(0)}
+                    <div style={{ fontSize: "24px", fontWeight: 900, color: "#087548" }}>
+                      {cad(totalCollectedCents)}
                     </div>
-                    <span style={{ fontSize: "11px", color: "var(--muted)" }}>Payments recorded</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setTab("teams")}
-                    style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "4px", width: "100%", textAlign: "left", cursor: "pointer", background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", padding: "16px" }}
+                    style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "4px", width: "100%", textAlign: "left", cursor: "pointer", background: "#ffffff", border: "1px solid #dce3eb", borderRadius: "12px", padding: "16px" }}
                   >
                     <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>Outstanding</span>
-                    <div style={{ fontSize: "24px", fontWeight: 900, color: totalOutstandingCents > 0 ? "#fbbf24" : "var(--muted)" }}>
-                      ${(totalOutstandingCents / 100).toFixed(0)}
+                    <div style={{ fontSize: "24px", fontWeight: 900, color: totalOutstandingCents > 0 ? "#905400" : "var(--muted)" }}>
+                      {cad(totalOutstandingCents)}
                     </div>
-                    <span style={{ fontSize: "11px", color: "var(--muted)" }}>Open balances</span>
                   </button>
                 </div>
               );
             })()}
-
-            {/* Quick Actions Panel */}
-            <div style={{ background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", padding: "20px" }}>
-              <h3 style={{ margin: "0 0 14px", fontSize: "15px", color: "#f0f4f8" }}>
-                Commissioner Navigation Shortcuts
-              </h3>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: "14px" }}>
-                <button
-                  type="button"
-                  onClick={() => setTab("schedule")}
-                  style={{
-                    display: "flex",
-                    flexDirection: "column",
-                    alignItems: "flex-start",
-                    justifyContent: "center",
-                    gap: "6px",
-                    padding: "16px 18px",
-                    minHeight: "76px",
-                    background: "#10202c",
-                    border: "1px solid #1c3344",
-                    borderRadius: "10px",
-                    cursor: "pointer",
-                    textAlign: "left",
-                    whiteSpace: "normal",
-                    width: "100%",
-                    boxSizing: "border-box",
-                    transition: "all 0.15s ease",
-                  }}
-                >
-                  <strong style={{ color: primaryColor, fontSize: "14px", fontWeight: 700 }}>📅 Match Schedule</strong>
-                  <span style={{ fontSize: "12px", color: "var(--muted)", lineHeight: 1.35 }}>Add fixtures &amp; bulk import</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTab("teams")}
-                  style={{
-                    display: "flex",
-                    flexDirection: "column",
-                    alignItems: "flex-start",
-                    justifyContent: "center",
-                    gap: "6px",
-                    padding: "16px 18px",
-                    minHeight: "76px",
-                    background: "#10202c",
-                    border: "1px solid #1c3344",
-                    borderRadius: "10px",
-                    cursor: "pointer",
-                    textAlign: "left",
-                    whiteSpace: "normal",
-                    width: "100%",
-                    boxSizing: "border-box",
-                    transition: "all 0.15s ease",
-                  }}
-                >
-                  <strong style={{ color: primaryColor, fontSize: "14px", fontWeight: 700 }}>🏒 Teams Directory</strong>
-                  <span style={{ fontSize: "12px", color: "var(--muted)", lineHeight: 1.35 }}>Add &amp; manage club entries</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTab("rosters")}
-                  style={{
-                    display: "flex",
-                    flexDirection: "column",
-                    alignItems: "flex-start",
-                    justifyContent: "center",
-                    gap: "6px",
-                    padding: "16px 18px",
-                    minHeight: "76px",
-                    background: "#10202c",
-                    border: "1px solid #1c3344",
-                    borderRadius: "10px",
-                    cursor: "pointer",
-                    textAlign: "left",
-                    whiteSpace: "normal",
-                    width: "100%",
-                    boxSizing: "border-box",
-                    transition: "all 0.15s ease",
-                  }}
-                >
-                  <strong style={{ color: primaryColor, fontSize: "14px", fontWeight: 700 }}>👥 Player Rosters</strong>
-                  <span style={{ fontSize: "12px", color: "var(--muted)", lineHeight: 1.35 }}>Clearance statuses &amp; waivers</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTab("settings")}
-                  style={{
-                    display: "flex",
-                    flexDirection: "column",
-                    alignItems: "flex-start",
-                    justifyContent: "center",
-                    gap: "6px",
-                    padding: "16px 18px",
-                    minHeight: "76px",
-                    background: "#10202c",
-                    border: "1px solid #1c3344",
-                    borderRadius: "10px",
-                    cursor: "pointer",
-                    textAlign: "left",
-                    whiteSpace: "normal",
-                    width: "100%",
-                    boxSizing: "border-box",
-                    transition: "all 0.15s ease",
-                  }}
-                >
-                  <strong style={{ color: primaryColor, fontSize: "14px", fontWeight: 700 }}>⚙️ Branding &amp; Rules</strong>
-                  <span style={{ fontSize: "12px", color: "var(--muted)", lineHeight: 1.35 }}>Color palette &amp; tiebreakers</span>
-                </button>
-              </div>
-            </div>
 
             {/* Upcoming Games & Needs Review */}
             {(() => {
@@ -1230,13 +1164,13 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
               );
               return (
                 <>
-                  <div style={{ background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", overflow: "hidden" }}>
-                    <div style={{ padding: "14px 18px", borderBottom: "1px solid #162634", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                      <span style={{ fontSize: "13.5px", fontWeight: 700, color: "#f0f4f8" }}>
+                  <div style={{ background: "#ffffff", border: "1px solid #dce3eb", borderRadius: "12px", overflow: "hidden" }}>
+                    <div style={{ padding: "14px 18px", borderBottom: "1px solid #dce3eb", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <span style={{ fontSize: "13.5px", fontWeight: 700, color: "#182433" }}>
                         Upcoming Games ({upcomingGames.length})
                       </span>
-                      <button type="button" onClick={() => setTab("schedule")} style={{ background: "none", border: "none", color: primaryColor, cursor: "pointer", fontSize: "12px", fontWeight: 700 }}>
-                        Schedule View →
+                      <button type="button" onClick={() => setTab("schedule")} style={{ background: "none", border: "none", color: "#155bc4", cursor: "pointer", fontSize: "12px", fontWeight: 700 }}>
+                        View schedule
                       </button>
                     </div>
                     {upcomingGames.length > 0 ? (
@@ -1253,7 +1187,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                         <tbody>
                           {upcomingGames.slice(0, 5).map((g) => (
                             <tr key={g.id}>
-                              <td>{new Date(g.starts_at).toLocaleDateString()} {new Date(g.starts_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</td>
+                              <td>{new Date(g.starts_at).toLocaleDateString("en-CA",{timeZone:g.zone})} {new Date(g.starts_at).toLocaleTimeString('en-CA', { timeZone:g.zone,hour12:false, hour: '2-digit', minute: '2-digit' })}</td>
                               <td><strong>{g.away_name}</strong> ({g.away_score ?? 0}) @ <strong>{g.home_name}</strong> ({g.home_score ?? 0})</td>
                               <td style={{ color: "var(--muted)" }}>{g.rink_name}</td>
                               <td style={{ textAlign: "right" }}>
@@ -1269,7 +1203,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                                   className="button button-sm button-outline"
                                   style={{ fontSize: "11px", padding: "3px 8px" }}
                                 >
-                                  ⏱️ Game Centre
+                                  Game centre
                                 </button>
                               </td>
                             </tr>
@@ -1284,9 +1218,9 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                   </div>
 
                   {needsReviewGames.length > 0 && (
-                    <div style={{ background: "#0c1822", border: "1px solid rgba(245, 158, 11, 0.35)", borderRadius: "12px", overflow: "hidden" }}>
-                      <div style={{ padding: "12px 18px", borderBottom: "1px solid #162634", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                        <span style={{ fontSize: "13px", fontWeight: 700, color: "#fbbf24" }}>
+                    <div style={{ background: "#ffffff", border: "1px solid rgba(245, 158, 11, 0.35)", borderRadius: "12px", overflow: "hidden" }}>
+                      <div style={{ padding: "12px 18px", borderBottom: "1px solid #dce3eb", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                        <span style={{ fontSize: "13px", fontWeight: 700, color: "#905400" }}>
                           Needs Review · Past Unfinished Games ({needsReviewGames.length})
                         </span>
                       </div>
@@ -1294,11 +1228,11 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                         <tbody>
                           {needsReviewGames.slice(0, 5).map((g) => (
                             <tr key={g.id}>
-                              <td style={{ width: "140px" }}>{new Date(g.starts_at).toLocaleDateString()}</td>
+                              <td style={{ width: "140px" }}>{new Date(g.starts_at).toLocaleDateString("en-CA",{timeZone:g.zone})}</td>
                               <td><strong>{g.away_name}</strong> ({g.away_score ?? 0}) @ <strong>{g.home_name}</strong> ({g.home_score ?? 0})</td>
                               <td style={{ color: "var(--muted)" }}>{g.rink_name}</td>
                               <td style={{ textAlign: "right" }}>
-                                <span className="badge" style={{ fontSize: "9.5px", color: "#fbbf24" }}>{g.status.toUpperCase()}</span>
+                                <span className="badge" style={{ fontSize: "9.5px", color: "#905400" }}>{g.status.toUpperCase()}</span>
                               </td>
                               <td style={{ textAlign: "right" }}>
                                 <button
@@ -1310,7 +1244,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                                   className="button button-sm button-outline"
                                   style={{ fontSize: "11px", padding: "3px 8px" }}
                                 >
-                                  Review in Game Centre
+                                  Review in Game centre
                                 </button>
                               </td>
                             </tr>
@@ -1325,7 +1259,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
           </div>
         )}
 
-        {/* Tab 2: Seasons & Divisions (Clickable drill-downs per Video 1 & Mark Meeting) */}
+        {/* Tab 2: Seasons & divisions (Clickable drill-downs per Video 1 & Mark Meeting) */}
         {activeTab === "seasons" && (
           <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
@@ -1335,16 +1269,16 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                   value={divisionSeasonFilter}
                   onChange={(e) => setDivisionSeasonFilter(e.target.value)}
                   style={{
-                    background: "#0c1822",
-                    color: "#f0f4f8",
-                    border: "1px solid #1e3347",
+                    background: "#ffffff",
+                    color: "#182433",
+                    border: "1px solid #cbd5e1",
                     borderRadius: "6px",
                     padding: "6px 12px",
                     fontSize: "12.5px",
                     minWidth: "180px",
                   }}
                 >
-                  <option value="all">All Seasons ({divisions.length} divisions)</option>
+                  <option value="all">All seasons</option>
                   {seasons.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.name} ({divisions.filter((d) => d.season_id === s.id).length})
@@ -1374,12 +1308,12 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
             </div>
 
             {/* Grid directory of divisions with sticky header and click-to-edit drill-down */}
-            <div style={{ background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", overflowY: "auto", maxHeight: "550px" }}>
-              <div style={{ padding: "14px 18px", borderBottom: "1px solid #162634", position: "sticky", top: 0, background: "#0c1822", zIndex: 10 }}>
-                <h4 style={{ margin: 0, fontSize: "13.5px" }}>Configured Divisions ({filteredDivisions.length})</h4>
+            <div style={{ background: "#ffffff", border: "1px solid #dce3eb", borderRadius: "12px", overflowY: "auto", maxHeight: "550px" }}>
+              <div style={{ padding: "14px 18px", borderBottom: "1px solid #dce3eb", position: "sticky", top: 0, background: "#ffffff", zIndex: 10 }}>
+                <h4 style={{ margin: 0, fontSize: "13.5px" }}>Divisions</h4>
               </div>
               <table className="table" style={{ width: "100%", margin: 0, fontSize: "12.5px" }}>
-                <thead style={{ position: "sticky", top: "45px", zIndex: 9, background: "#091219" }}>
+                <thead style={{ position: "sticky", top: "45px", zIndex: 9, background: "#ffffff" }}>
                   <tr>
                     <th>DIVISION (CLICK TO EDIT)</th>
                     <th>PARENT SEASON</th>
@@ -1400,7 +1334,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                               background: "none",
                               border: "none",
                               padding: 0,
-                              color: primaryColor,
+                              color: "#155bc4",
                               fontWeight: 700,
                               fontSize: "13px",
                               cursor: "pointer",
@@ -1408,7 +1342,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                             }}
                             title="Click to edit division"
                           >
-                            {div.name} ✏️
+                            {div.name}
                           </button>
                         </td>
                         <td>
@@ -1440,13 +1374,13 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                           <button
                             type="button"
                             onClick={() => {
-                              setSelectedDivisionFilter(div.name);
+                              setSelectedDivisionFilter(div.id);
                               setTab("teams");
                             }}
                             className="button button-sm button-outline"
                             style={{ fontSize: "11px", padding: "3px 8px" }}
                           >
-                            View Teams →
+                            View Teams
                           </button>
                         </td>
                       </tr>
@@ -1464,12 +1398,12 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
             </div>
 
             {/* Seasons Directory Table with sticky header */}
-            <div style={{ background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", overflowY: "auto", maxHeight: "400px" }}>
-              <div style={{ padding: "14px 18px", borderBottom: "1px solid #162634", position: "sticky", top: 0, background: "#0c1822", zIndex: 10 }}>
+            <div style={{ background: "#ffffff", border: "1px solid #dce3eb", borderRadius: "12px", overflowY: "auto", maxHeight: "400px" }}>
+              <div style={{ padding: "14px 18px", borderBottom: "1px solid #dce3eb", position: "sticky", top: 0, background: "#ffffff", zIndex: 10 }}>
                 <h4 style={{ margin: 0, fontSize: "13.5px" }}>All Seasons ({seasons.length})</h4>
               </div>
               <table className="table" style={{ width: "100%", margin: 0, fontSize: "12.5px" }}>
-                <thead style={{ position: "sticky", top: "45px", zIndex: 9, background: "#091219" }}>
+                <thead style={{ position: "sticky", top: "45px", zIndex: 9, background: "#ffffff" }}>
                   <tr>
                     <th>SEASON NAME (CLICK TO EDIT)</th>
                     <th>DIVISIONS COUNT</th>
@@ -1489,7 +1423,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                               background: "none",
                               border: "none",
                               padding: 0,
-                              color: primaryColor,
+                              color: "#155bc4",
                               fontWeight: 700,
                               fontSize: "13px",
                               cursor: "pointer",
@@ -1497,7 +1431,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                             }}
                             title="Click to rename season"
                           >
-                            {s.name} ✏️
+                            {s.name}
                           </button>
                         </td>
                         <td>
@@ -1524,6 +1458,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
           </div>
         )}
 
+        {(activeTab==="teams" || activeTab==="rosters") && !defaultDivision && <p role="alert">Create a division before adding a team or importing a roster.</p>}
         {/* Tab 3: Teams (Clean Standardized Layout per Mark Meeting) */}
         {activeTab === "teams" && (
           <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
@@ -1535,9 +1470,9 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                   onChange={(e) => setSelectedDivisionFilter(e.target.value)}
                   style={{
                     width: "auto",
-                    background: "#0c1822",
+                    background: "#ffffff",
                     color: "var(--text)",
-                    border: "1px solid #1e3347",
+                    border: "1px solid #cbd5e1",
                     borderRadius: "6px",
                     padding: "6px 12px",
                     fontSize: "12.5px",
@@ -1547,8 +1482,8 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                 >
                   <option value="all">All Divisions ({teams.length} teams)</option>
                   {divisions.map((d) => (
-                    <option key={d.id} value={d.name}>
-                      {d.name} ({teams.filter((t) => t.division_name === d.name).length})
+                    <option key={d.id} value={d.id}>
+                      {d.name} · {d.season_name} ({teams.filter((t) => t.division_id === d.id).length})
                     </option>
                   ))}
                 </select>
@@ -1556,31 +1491,31 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
               <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
                 <button
                   type="button"
-                  onClick={() => setShowAddTeamModal(true)}
+                  onClick={() => {setNewTeamDivisionId(defaultDivision);setShowAddTeamModal(true);}}
                   className="button button-sm primary"
                   style={{ fontSize: "12px", padding: "6px 14px", fontWeight: 700 }}
-                  disabled={divisions.length === 0}
+                  disabled={!defaultDivision}
                 >
                   + Add Team
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowBulkRosterModal(true)}
+                  onClick={() => {setBulkRosterDivisionId(defaultDivision);setShowBulkRosterModal(true);}}
                   className="button button-sm button-outline"
                   style={{ fontSize: "12px", padding: "6px 14px" }}
-                  disabled={divisions.length === 0}
+                  disabled={!defaultDivision}
                 >
-                  ⚡ Bulk Import
+                  Import roster
                 </button>
               </div>
             </div>
 
             {/* Teams Table with Sticky Header */}
-            <div style={{ background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", overflowY: "auto", maxHeight: "600px" }}>
+            <div style={{ background: "#ffffff", border: "1px solid #dce3eb", borderRadius: "12px", overflowY: "auto", maxHeight: "600px" }}>
               <table className="table" style={{ width: "100%", margin: 0, fontSize: "12.5px" }}>
-                <thead style={{ position: "sticky", top: 0, zIndex: 10, background: "#0c1822" }}>
+                <thead style={{ position: "sticky", top: 0, zIndex: 10, background: "#ffffff" }}>
                   <tr>
-                    <th>TEAM NAME (CLICK TO EDIT)</th>
+                    <th>Team</th>
                     <th>DIVISION</th>
                     <th>PAYMENT METHOD</th>
                     <th style={{ textAlign: "right" }}>TEAM FEE</th>
@@ -1597,7 +1532,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                     const playerPaidSum = rosterPlayers
                       .filter((p) => p.teamEntryId === t.entry_id)
                       .reduce((sum, p) => sum + (p.paidCents || 0), 0);
-                    const paidCents = method === "players" ? (playerPaidSum || t.paidCents || 0) : (t.paidCents || 0);
+                    const paidCents = playerPaidSum + (t.paidCents || 0);
                     const outstandingCents = Math.max(0, teamFeeCents - paidCents);
 
                     return (
@@ -1606,7 +1541,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                           <button
                             type="button"
                             onClick={() => {
-                              const curDiv = divisions.find((d) => d.name === t.division_name);
+                              const curDiv = divisions.find((d) => d.id === t.division_id);
                               setEditTeamModal({
                                 entryId: t.entry_id,
                                 teamId: t.id,
@@ -1616,15 +1551,15 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                                 teamFeeDollars: teamFeeCents > 0 ? (teamFeeCents / 100).toFixed(2) : "",
                                 playerFeeDollars: t.playerFeeCents ? (t.playerFeeCents / 100).toFixed(2) : "",
                                 managerEmail: t.managerEmail || "",
-                                paidDollars: paidCents > 0 ? (paidCents / 100).toFixed(2) : "0",
-                                createGhlInvoiceNow: !(t as any).ghlInvoiceId,
+
+                                createGhlInvoiceNow: false,
                               });
                             }}
                             style={{
                               background: "none",
                               border: "none",
                               padding: 0,
-                              color: primaryColor,
+                              color: "#155bc4",
                               fontWeight: 700,
                               fontSize: "13px",
                               cursor: "pointer",
@@ -1633,7 +1568,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                             }}
                             title="Click to edit team & payment settings"
                           >
-                            {t.name} ✏️
+                            {t.name} <span className="edit-link">Edit</span>
                           </button>
                         </td>
                         <td>
@@ -1654,13 +1589,13 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                           </span>
                         </td>
                         <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
-                          ${(teamFeeCents / 100).toFixed(2)}
+                          {cad(teamFeeCents)}
                         </td>
-                        <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums", color: "#34d399" }}>
-                          ${(paidCents / 100).toFixed(2)}
+                        <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums", color: "#087548" }}>
+                          {cad(paidCents)}
                         </td>
-                        <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums", color: outstandingCents > 0 ? "#fbbf24" : "var(--muted)", fontWeight: outstandingCents > 0 ? 700 : 400 }}>
-                          ${(outstandingCents / 100).toFixed(2)}
+                        <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums", color: outstandingCents > 0 ? "#905400" : "var(--muted)", fontWeight: outstandingCents > 0 ? 700 : 400 }}>
+                          {cad(outstandingCents)}
                         </td>
                         <td style={{ textAlign: "right" }}>
                           <div style={{ display: "inline-flex", gap: "6px" }}>
@@ -1673,7 +1608,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                               className="button button-sm button-outline"
                               style={{ fontSize: "11px", padding: "4px 10px" }}
                             >
-                              Roster ({teamRosterCount}) →
+                              Roster <span className="badge">{teamRosterCount}</span>
                             </button>
                           </div>
                         </td>
@@ -1710,22 +1645,22 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowBulkRosterModal(true)}
+                  onClick={() => {setBulkRosterDivisionId(defaultDivision);setShowBulkRosterModal(true);}}
                   className="button button-sm button-outline"
                   style={{ fontSize: "12px", padding: "6px 14px" }}
-                  disabled={divisions.length === 0}
+                  disabled={!defaultDivision}
                 >
-                  ⚡ Bulk Import
+                  Import roster
                 </button>
               </div>
             </div>
 
             {/* Filter Bar: Single-Row Horizontal Filters (Season, Division, Team, Clearance Status per Mark Meeting) */}
-            <div className="admin-filter-bar" style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: "10px", flexWrap: "wrap", background: "#091219", padding: "12px 16px", borderRadius: "10px", border: "1px solid #162634" }}>
+            <div className="admin-filter-bar" style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: "10px", flexWrap: "wrap", background: "#ffffff", padding: "12px 16px", borderRadius: "10px", border: "1px solid #dce3eb" }}>
               <select
                 value={rosterSeasonFilter}
                 onChange={(e) => setRosterSeasonFilter(e.target.value)}
-                style={{ flex: "1 1 160px", maxWidth: "240px", background: "#0c1822", color: "#f0f4f8", border: "1px solid #1e3347", borderRadius: "6px", padding: "6px 10px", fontSize: "12px" }}
+                style={{ flex: "1 1 160px", maxWidth: "240px", background: "#ffffff", color: "#182433", border: "1px solid #cbd5e1", borderRadius: "6px", padding: "6px 10px", fontSize: "12px" }}
               >
                 <option value="all">All Seasons</option>
                 {seasons.map((s) => (
@@ -1738,7 +1673,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
               <select
                 value={rosterDivisionFilter}
                 onChange={(e) => setRosterDivisionFilter(e.target.value)}
-                style={{ flex: "1 1 160px", maxWidth: "240px", background: "#0c1822", color: "#f0f4f8", border: "1px solid #1e3347", borderRadius: "6px", padding: "6px 10px", fontSize: "12px" }}
+                style={{ flex: "1 1 160px", maxWidth: "240px", background: "#ffffff", color: "#182433", border: "1px solid #cbd5e1", borderRadius: "6px", padding: "6px 10px", fontSize: "12px" }}
               >
                 <option value="all">All Divisions</option>
                 {divisions.map((d) => (
@@ -1751,7 +1686,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
               <select
                 value={rosterTeamFilter}
                 onChange={(e) => setRosterTeamFilter(e.target.value)}
-                style={{ flex: "1 1 160px", maxWidth: "240px", background: "#0c1822", color: "#f0f4f8", border: "1px solid #1e3347", borderRadius: "6px", padding: "6px 10px", fontSize: "12px" }}
+                style={{ flex: "1 1 160px", maxWidth: "240px", background: "#ffffff", color: "#182433", border: "1px solid #cbd5e1", borderRadius: "6px", padding: "6px 10px", fontSize: "12px" }}
               >
                 <option value="all">All Teams</option>
                 {teams.map((t) => (
@@ -1764,23 +1699,23 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
               <select
                 value={rosterStatusFilter}
                 onChange={(e) => setRosterStatusFilter(e.target.value)}
-                style={{ flex: "1 1 160px", maxWidth: "240px", background: "#0c1822", color: "#f0f4f8", border: "1px solid #1e3347", borderRadius: "6px", padding: "6px 10px", fontSize: "12px" }}
+                style={{ flex: "1 1 160px", maxWidth: "240px", background: "#ffffff", color: "#182433", border: "1px solid #cbd5e1", borderRadius: "6px", padding: "6px 10px", fontSize: "12px" }}
               >
                 <option value="all">All Eligibility</option>
-                <option value="cleared">🟢 Eligible</option>
-                <option value="waiver">🟠 Blocked (Waiver / Payment / Suspension)</option>
+                <option value="cleared">Eligible</option>
+                <option value="waiver">Blocked (Waiver / Payment / Suspension)</option>
               </select>
             </div>
 
             {/* Rosters Table with Sticky Header */}
-            <div style={{ background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", overflowY: "auto", maxHeight: "650px" }}>
+            <div style={{ background: "#ffffff", border: "1px solid #dce3eb", borderRadius: "12px", overflowY: "auto", maxHeight: "650px" }}>
               <table className="table" style={{ width: "100%", margin: 0, fontSize: "12.5px" }}>
-                <thead style={{ position: "sticky", top: 0, zIndex: 10, background: "#0c1822" }}>
+                <thead style={{ position: "sticky", top: 0, zIndex: 10, background: "#ffffff" }}>
                   <tr>
                     <th>PLAYER NAME (CLICK TO EDIT)</th>
                     <th>EMAIL</th>
                     <th>TEAM</th>
-                    <th>JERSEY #</th>
+                    <th>Number</th>
                     <th>POSITION</th>
                     <th style={{ textAlign: "right" }}>BILLED</th>
                     <th style={{ textAlign: "right" }}>PAID TO DATE</th>
@@ -1820,14 +1755,14 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                                 jersey: p.jerseyNumber !== null && p.jerseyNumber !== undefined ? String(p.jerseyNumber) : "",
                                 position: p.position || "F",
                                 status: (p.status as "active" | "inactive") || "active",
-                                paidDollars: paidCents > 0 ? (paidCents / 100).toFixed(2) : "0",
+
                               })
                             }
                             style={{
                               background: "none",
                               border: "none",
                               padding: 0,
-                              color: primaryColor,
+                              color: "#155bc4",
                               fontWeight: 700,
                               fontSize: "13px",
                               cursor: "pointer",
@@ -1836,7 +1771,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                             }}
                             title="Click to edit player"
                           >
-                            {p.playerName} ✏️
+                            {p.playerName}
                           </button>
                         </td>
                         <td style={{ color: "var(--muted)", fontSize: "12px" }}>{p.email || "—"}</td>
@@ -1846,13 +1781,13 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                         <td>{p.jerseyNumber ? `#${p.jerseyNumber}` : "-"}</td>
                         <td><span style={{ fontWeight: 700 }}>{p.position}</span></td>
                         <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
-                          ${(billedCents / 100).toFixed(2)}
+                          {cad(billedCents)}
                         </td>
-                        <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums", color: "#34d399" }}>
-                          ${(paidCents / 100).toFixed(2)}
+                        <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums", color: "#087548" }}>
+                          {cad(paidCents)}
                         </td>
-                        <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums", color: outstandingCents > 0 ? "#fbbf24" : "var(--muted)" }}>
-                          ${(outstandingCents / 100).toFixed(2)}
+                        <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums", color: outstandingCents > 0 ? "#905400" : "var(--muted)" }}>
+                          {cad(outstandingCents)}
                         </td>
                         {(() => {
                           const waiverStatus = isCleared ? "Signed" : "Pending";
@@ -1874,7 +1809,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                                   style={{
                                     fontSize: "10.5px",
                                     background: waiverStatus === "Signed" ? "rgba(16, 185, 129, 0.16)" : "rgba(245, 158, 11, 0.16)",
-                                    color: waiverStatus === "Signed" ? "#10b981" : "#f59e0b",
+                                    color: waiverStatus === "Signed" ? "#087548" : "#f59e0b",
                                   }}
                                 >
                                   {waiverStatus}
@@ -1893,7 +1828,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                                           : "rgba(148, 163, 184, 0.14)",
                                     color:
                                       paymentStatus === "Paid"
-                                        ? "#10b981"
+                                        ? "#087548"
                                         : paymentStatus === "Due"
                                           ? "#f59e0b"
                                           : "var(--muted)",
@@ -1909,7 +1844,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                                   style={{
                                     fontSize: "10.5px",
                                     background: isEligible ? "rgba(16, 185, 129, 0.18)" : "rgba(239, 68, 68, 0.18)",
-                                    color: isEligible ? "#10b981" : "#f87171",
+                                    color: isEligible ? "#087548" : "#b42318",
                                   }}
                                   title={blockReasons.join(", ") || "Eligible to play"}
                                 >
@@ -1948,11 +1883,12 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                   style={{ fontSize: "12px", padding: "6px 14px", fontWeight: 700 }}
                   disabled={teams.length < 2}
                 >
-                  + Add Game
+                  Add game
                 </button>
                 <ScheduleImporter
                   leagueId={league.id}
                   entries={entriesForSchedule}
+                  canCreate={!data.schedulerOnly}
                   venues={venues}
                   rinks={rinks}
                 />
@@ -1960,11 +1896,11 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
             </div>
 
             {/* Schedule Filters: Single-Row Horizontal Filters (Season, Division, Team per Video 2 & Mark Meeting) */}
-            <div className="admin-filter-bar" style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: "10px", flexWrap: "wrap", background: "#091219", padding: "12px 16px", borderRadius: "10px", border: "1px solid #162634" }}>
+            <div className="admin-filter-bar" style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: "10px", flexWrap: "wrap", background: "#ffffff", padding: "12px 16px", borderRadius: "10px", border: "1px solid #dce3eb" }}>
               <select
                 value={scheduleSeasonFilter}
                 onChange={(e) => setScheduleSeasonFilter(e.target.value)}
-                style={{ flex: "1 1 180px", maxWidth: "260px", background: "#0c1822", color: "#f0f4f8", border: "1px solid #1e3347", borderRadius: "6px", padding: "6px 10px", fontSize: "12px" }}
+                style={{ flex: "1 1 180px", maxWidth: "260px", background: "#ffffff", color: "#182433", border: "1px solid #cbd5e1", borderRadius: "6px", padding: "6px 10px", fontSize: "12px" }}
               >
                 <option value="all">All Seasons</option>
                 {seasons.map((s) => (
@@ -1977,7 +1913,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
               <select
                 value={scheduleDivisionFilter}
                 onChange={(e) => setScheduleDivisionFilter(e.target.value)}
-                style={{ flex: "1 1 180px", maxWidth: "260px", background: "#0c1822", color: "#f0f4f8", border: "1px solid #1e3347", borderRadius: "6px", padding: "6px 10px", fontSize: "12px" }}
+                style={{ flex: "1 1 180px", maxWidth: "260px", background: "#ffffff", color: "#182433", border: "1px solid #cbd5e1", borderRadius: "6px", padding: "6px 10px", fontSize: "12px" }}
               >
                 <option value="all">All Divisions</option>
                 {divisions.map((d) => (
@@ -1990,7 +1926,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
               <select
                 value={scheduleTeamFilter}
                 onChange={(e) => setScheduleTeamFilter(e.target.value)}
-                style={{ flex: "1 1 180px", maxWidth: "260px", background: "#0c1822", color: "#f0f4f8", border: "1px solid #1e3347", borderRadius: "6px", padding: "6px 10px", fontSize: "12px" }}
+                style={{ flex: "1 1 180px", maxWidth: "260px", background: "#ffffff", color: "#182433", border: "1px solid #cbd5e1", borderRadius: "6px", padding: "6px 10px", fontSize: "12px" }}
               >
                 <option value="all">All Teams</option>
                 {teams.map((t) => (
@@ -2002,12 +1938,12 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
             </div>
 
             {/* Scheduled Matches Table with Sticky Header */}
-            <div style={{ background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", overflowY: "auto", maxHeight: "550px" }}>
-              <div style={{ padding: "14px 18px", borderBottom: "1px solid #162634", position: "sticky", top: 0, background: "#0c1822", zIndex: 10 }}>
+            <div style={{ background: "#ffffff", border: "1px solid #dce3eb", borderRadius: "12px", overflowY: "auto", maxHeight: "550px" }}>
+              <div style={{ padding: "14px 18px", borderBottom: "1px solid #dce3eb", position: "sticky", top: 0, background: "#ffffff", zIndex: 10 }}>
                 <h4 style={{ margin: 0, fontSize: "13.5px" }}>Scheduled Games ({filteredGames.length})</h4>
               </div>
               <table className="table" style={{ width: "100%", margin: 0, fontSize: "12px" }}>
-                <thead style={{ position: "sticky", top: "45px", zIndex: 9, background: "#091219" }}>
+                <thead style={{ position: "sticky", top: "45px", zIndex: 9, background: "#ffffff" }}>
                   <tr>
                     <th style={{ width: "190px", whiteSpace: "nowrap" }}>DATE &amp; TIME</th>
                     <th>HOME TEAM</th>
@@ -2028,11 +1964,12 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                           cursor: "pointer",
                         }}
                         onClick={() => {
+                          if(data.schedulerOnly) return;
                           setSelectedGameId(g.id);
                           setTab("gamecentre");
                         }}
                       >
-                        <td style={{ whiteSpace: "nowrap" }}>{new Date(g.starts_at).toLocaleDateString()} · {new Date(g.starts_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</td>
+                        <td style={{ whiteSpace: "nowrap" }}>{new Date(g.starts_at).toLocaleDateString("en-CA",{timeZone:g.zone})} · {new Date(g.starts_at).toLocaleTimeString('en-CA', { timeZone:g.zone,hour12:false, hour: '2-digit', minute: '2-digit' })}</td>
                         <td><strong>{g.home_name}</strong> ({g.home_score ?? 0})</td>
                         <td><strong>{g.away_name}</strong> ({g.away_score ?? 0})</td>
                         <td style={{ color: "var(--muted)" }}>{g.rink_name}</td>
@@ -2042,7 +1979,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                             style={{
                               fontSize: "9.5px",
                               background: g.status === "final" ? "rgba(16, 185, 129, 0.2)" : g.status === "in_progress" ? "rgba(239, 68, 68, 0.2)" : "rgba(255,255,255,0.08)",
-                              color: g.status === "final" ? "#10b981" : g.status === "in_progress" ? "#f87171" : "var(--muted)",
+                              color: g.status === "final" ? "#087548" : g.status === "in_progress" ? "#b42318" : "var(--muted)",
                             }}
                           >
                             {g.status.toUpperCase()}
@@ -2051,6 +1988,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                         <td style={{ textAlign: "right" }}>
                           <button
                             type="button"
+                            hidden={data.schedulerOnly}
                             onClick={(e) => {
                               e.stopPropagation();
                               setSelectedGameId(g.id);
@@ -2059,7 +1997,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                             className={`button button-sm ${isSelected ? "primary" : "button-outline"}`}
                             style={{ fontSize: "11px", padding: "4px 10px", whiteSpace: "nowrap" }}
                           >
-                            ⏱️ Open Game Centre
+                            Open Game centre
                           </button>
                         </td>
                       </tr>
@@ -2068,7 +2006,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                   {filteredGames.length === 0 && (
                     <tr>
                       <td colSpan={6} style={{ textAlign: "center", padding: "30px", color: "var(--muted)" }}>
-                        No fixtures scheduled for current filters. Click "+ Add" or use Bulk Import.
+                        No games found.
                       </td>
                     </tr>
                   )}
@@ -2078,24 +2016,21 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
           </div>
         )}
 
-        {/* Tab 6: Dedicated Game Centre Screen */}
+        {/* Tab 6: Dedicated Game centre Screen */}
         {activeTab === "gamecentre" && (
           <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
             {!activeSelectedGame ? (
-              <div style={{ background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", padding: "36px", textAlign: "center", color: "var(--muted)" }}>
-                No games scheduled yet. Add a fixture in the Schedule tab to open Game Centre.
+              <div style={{ background: "#ffffff", border: "1px solid #dce3eb", borderRadius: "12px", padding: "36px", textAlign: "center", color: "var(--muted)" }}>
+                No games scheduled yet. Add a fixture in the Schedule tab to open Game centre.
               </div>
             ) : (() => {
               const isMatchFinal = activeSelectedGame.status === "final";
-              const isLocked = isMatchFinal && !convenorEditUnlocked;
+              const isLocked = isMatchFinal || activeSelectedGame.status === "pending";
               const goalEvents = selectedGameEvents.filter((e) => e.event_kind === "goal");
-              const saveEvents = selectedGameEvents.filter((e) => e.event_kind === "save");
-
-              // Compute goalie stats
-              const homeSaves = saveEvents.filter((e) => e.team_entry_id === activeSelectedGame.home_entry_id).length;
-              const awaySaves = saveEvents.filter((e) => e.team_entry_id === activeSelectedGame.away_entry_id).length;
-              const homeGA = activeSelectedGame.away_score ?? 0;
-              const awayGA = activeSelectedGame.home_score ?? 0;
+              const homeSaves = activeSelectedGame.homeSaves ?? 0;
+              const awaySaves = activeSelectedGame.awaySaves ?? 0;
+              const homeGA = goalEvents.filter(e=>e.team_entry_id===activeSelectedGame.away_entry_id).length;
+              const awayGA = goalEvents.filter(e=>e.team_entry_id===activeSelectedGame.home_entry_id).length;
               const homeShots = homeSaves + homeGA;
               const awayShots = awaySaves + awayGA;
               const homeSvPct = homeShots > 0 ? (homeSaves / homeShots).toFixed(3).replace(/^0/, "") : "N/A";
@@ -2105,67 +2040,27 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                 <div
                   id="game-centre-console"
                   style={{
-                    background: "#0c1822",
-                    border: `2px solid ${primaryColor}`,
+                    background: "#ffffff",
+                    border: `2px solid #155bc4`,
                     borderRadius: "14px",
                     padding: "22px",
                     scrollMarginTop: "24px",
                   }}
                 >
-                  {/* Convenor Match Lock Banner */}
-                  {isMatchFinal && (
-                    <div
-                      style={{
-                        background: isLocked ? "rgba(245, 158, 11, 0.12)" : "rgba(16, 185, 129, 0.12)",
-                        border: isLocked ? "1px solid #f59e0b" : "1px solid #10b981",
-                        borderRadius: "10px",
-                        padding: "12px 18px",
-                        marginBottom: "16px",
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        flexWrap: "wrap",
-                        gap: "10px",
-                      }}
-                    >
-                      <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                        <span style={{ fontSize: "18px" }}>{isLocked ? "🔒" : "🔓"}</span>
-                        <div>
-                          <strong style={{ color: isLocked ? "#f59e0b" : "#10b981", fontSize: "13px" }}>
-                            {isLocked ? "Official Match Final · Locked" : "Convenor Edit Mode Active"}
-                          </strong>
-                          <p style={{ margin: "2px 0 0", fontSize: "11.5px", color: "var(--muted)" }}>
-                            {isLocked
-                              ? "Match events and status are locked to protect final records. Convenor override required to amend."
-                              : "Override enabled: You may edit match status, skater scoring, or goalie save records."}
-                          </p>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setConvenorEditUnlocked(!convenorEditUnlocked)}
-                        className="button button-sm button-outline"
-                        style={{ fontSize: "11.5px", padding: "5px 12px", color: isLocked ? "#f59e0b" : "#10b981", borderColor: isLocked ? "#f59e0b" : "#10b981" }}
-                      >
-                        {isLocked ? "🔓 Convenor Edit Mode" : "🔒 Relock Match"}
-                      </button>
-                    </div>
-                  )}
-
                   {/* Header Controls & Game Selector Dropdown */}
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", flexWrap: "wrap", gap: "12px" }}>
                     <div>
-                      <span style={{ fontSize: "11px", fontWeight: 800, color: primaryColor, textTransform: "uppercase", letterSpacing: "1px" }}>
-                        ⏱️ GAME CENTRE
+                      <span style={{ fontSize: "11px", fontWeight: 800, color: "#155bc4", textTransform: "uppercase", letterSpacing: "1px" }}>
+                        GAME CENTRE
                       </span>
                       <div style={{ display: "flex", alignItems: "center", gap: "10px", marginTop: "4px" }}>
                         <select
                           value={activeSelectedGame.id}
                           onChange={(e) => setSelectedGameId(e.target.value)}
                           style={{
-                            background: "#081017",
-                            color: "#ffffff",
-                            border: "1px solid #1e3347",
+                            background: "#ffffff",
+                            color: "#182433",
+                            border: "1px solid #cbd5e1",
                             borderRadius: "8px",
                             padding: "6px 12px",
                             fontSize: "15px",
@@ -2175,7 +2070,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                         >
                           {games.map((g) => (
                             <option key={g.id} value={g.id}>
-                              {g.away_name} @ {g.home_name} ({new Date(g.starts_at).toLocaleDateString()})
+                              {g.away_name} @ {g.home_name} ({new Date(g.starts_at).toLocaleDateString("en-CA",{timeZone:g.zone})})
                             </option>
                           ))}
                         </select>
@@ -2183,39 +2078,15 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                     </div>
 
                     <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                        <label style={{ fontSize: "12px", color: "var(--muted)", fontWeight: 600 }}>Match Status:</label>
-                        <select
-                          value={activeSelectedGame.status}
-                          disabled={gameStatusPending || isLocked}
-                          onChange={(e) => handleUpdateGameStatus(activeSelectedGame.id, e.target.value as any)}
-                          style={{
-                            background: "#081017",
-                            color: activeSelectedGame.status === "final" ? "#10b981" : activeSelectedGame.status === "in_progress" ? "#f87171" : "#f0f4f8",
-                            border: "1px solid #1e3347",
-                            borderRadius: "8px",
-                            padding: "6px 12px",
-                            fontSize: "12.5px",
-                            fontWeight: 700,
-                            cursor: isLocked ? "not-allowed" : "pointer",
-                            opacity: isLocked ? 0.7 : 1,
-                          }}
-                        >
-                          <option value="scheduled">Scheduled</option>
-                          <option value="in_progress">Live / In Progress</option>
-                          <option value="final">Final (Locked)</option>
-                        </select>
-                      </div>
-
                       {activeSelectedGame.status === "scheduled" && (
                         <button
                           type="button"
                           disabled={gameStatusPending}
-                          onClick={() => handleUpdateGameStatus(activeSelectedGame.id, "in_progress")}
+                          onClick={() => handleStartGame(activeSelectedGame.id)}
                           className="button button-sm primary"
                           style={{ fontSize: "12px", padding: "7px 14px", fontWeight: 700 }}
                         >
-                          ▶ Start Game
+                          Start Game
                         </button>
                       )}
 
@@ -2224,6 +2095,12 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                         onClick={() => {
                           setRecordEventTeamEntryId(activeSelectedGame.home_entry_id || teams[0]?.entry_id || "");
                           setRecordEventType("goal");
+                          setRecordEventPlayerId("");
+                          setRecordAssistOneId("");
+                          setRecordAssistTwoId("");
+                          setEventKey(crypto.randomUUID());
+                          setRecordEventMsg(null);
+                          setRecordEventPeriod(1);
                           setShowRecordPlayModal(true);
                         }}
                         disabled={isLocked || activeSelectedGame.status !== "in_progress"}
@@ -2244,34 +2121,20 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                         + Record Play
                       </button>
 
-                      {isMatchFinal && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (isLocked) {
-                              const reason = prompt("Commissioner reason to reopen this Final game:");
-                              if (!reason || !reason.trim()) return;
-                              setGameStatusMsg(`Reopened by commissioner: ${reason.trim()}`);
-                            }
-                            setConvenorEditUnlocked(!convenorEditUnlocked);
-                          }}
-                          className="button button-sm button-outline"
-                          style={{ fontSize: "12px", padding: "7px 14px" }}
-                        >
-                          {isLocked ? "Reopen Game" : "Lock"}
-                        </button>
-                      )}
+                      <Link className="button button-outline" href={"/schedule/"+activeSelectedGame.id+"/scorekeeping"}>
+                        Game sheet
+                      </Link>
                     </div>
                   </div>
 
                   {gameStatusMsg && (
-                    <p style={{ fontSize: "12.5px", color: gameStatusMsg.startsWith("✓") ? "#10b981" : "#f87171", margin: "0 0 14px", fontWeight: 600 }}>
+                    <p style={{ fontSize: "12.5px", color: "#b42318", margin: "0 0 14px", fontWeight: 600 }}>
                       {gameStatusMsg}
                     </p>
                   )}
 
                   {/* Scoreboard Display */}
-                  <div style={{ background: "#081017", padding: "18px 24px", borderRadius: "10px", border: "1px solid #162634", marginBottom: "16px" }}>
+                  <div style={{ background: "#ffffff", padding: "18px 24px", borderRadius: "10px", border: "1px solid #dce3eb", marginBottom: "16px" }}>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "16px" }}>
                       <div style={{ flex: 1, minWidth: "180px" }}>
                         <span style={{ fontSize: "11px", color: "var(--muted)", textTransform: "uppercase" }}>AWAY TEAM</span>
@@ -2280,8 +2143,8 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                       </div>
 
                       <div style={{ textAlign: "center", padding: "0 20px" }}>
-                        <div style={{ fontSize: "32px", fontWeight: 900, color: primaryColor, letterSpacing: "2px" }}>
-                          {activeSelectedGame.away_score ?? 0} — {activeSelectedGame.home_score ?? 0}
+                        <div style={{ fontSize: "32px", fontWeight: 900, color: "#155bc4", letterSpacing: "2px" }}>
+                          {activeSelectedGame.away_score ?? 0} — {activeSelectedGame.home_score ?? 0}{activeSelectedGame.shootout && " SO"}
                         </div>
                         <span
                           className="badge"
@@ -2289,10 +2152,10 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                             fontSize: "10.5px",
                             marginTop: "4px",
                             background: activeSelectedGame.status === "final" ? "rgba(16, 185, 129, 0.2)" : activeSelectedGame.status === "in_progress" ? "rgba(239, 68, 68, 0.2)" : "rgba(255,255,255,0.08)",
-                            color: activeSelectedGame.status === "final" ? "#10b981" : activeSelectedGame.status === "in_progress" ? "#f87171" : "var(--muted)",
+                            color: activeSelectedGame.status === "final" ? "#087548" : activeSelectedGame.status === "in_progress" ? "#b42318" : "var(--muted)",
                           }}
                         >
-                          {activeSelectedGame.status === "final" ? "FINAL · LOCKED" : activeSelectedGame.status === "in_progress" ? "LIVE · IN PROGRESS" : "SCHEDULED"}
+                          {activeSelectedGame.status === "final" ? "FINAL · LOCKED" : activeSelectedGame.status === "in_progress" ? "LIVE · IN PROGRESS" : activeSelectedGame.status === "pending" ? "AWAITING REVIEW" : activeSelectedGame.status.toUpperCase()}
                         </span>
                       </div>
 
@@ -2304,13 +2167,23 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                     </div>
                   </div>
 
+                  <div key={activeSelectedGame.id} className="result-review" style={{marginBottom:16}}>
+                    {activeSelectedGame.status === "in_progress" &&
+                      <SubmitGameResultForm gameId={activeSelectedGame.id} correction={Boolean(activeSelectedGame.correction)} playoffs={activeSelectedGame.stage==="playoffs"}/>}
+                    {activeSelectedGame.shootout && <p>Shootout · Home {activeSelectedGame.shootout.home} – Away {activeSelectedGame.shootout.away}</p>}
+                    {activeSelectedGame.status === "pending" && (activeSelectedGame.canReview
+                      ? <ReviewGameResultForm gameId={activeSelectedGame.id}/>
+                      : <p>Waiting for another commissioner or assigned referee to review the result.</p>)}
+                    {isMatchFinal && <ReopenGameResultForm gameId={activeSelectedGame.id}/>}
+                  </div>
+
                   {/* Skaters vs Goalies Isolated Performance Panels per Mark Meeting */}
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: "14px" }}>
                     {/* Panel 1: Skater Goal Timeline */}
-                    <div style={{ background: "#081017", borderRadius: "10px", border: "1px solid #162634", padding: "14px 18px" }}>
+                    <div style={{ background: "#ffffff", borderRadius: "10px", border: "1px solid #dce3eb", padding: "14px 18px" }}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
-                        <h5 style={{ margin: 0, fontSize: "13px", color: "#f0f4f8" }}>
-                          🏒 Skater Goal Timeline ({goalEvents.length})
+                        <h5 style={{ margin: 0, fontSize: "13px", color: "#182433" }}>
+                          Skater Goal Timeline ({goalEvents.length})
                         </h5>
                         <span style={{ fontSize: "11px", color: "var(--muted)" }}>Goals &amp; Assists</span>
                       </div>
@@ -2327,14 +2200,14 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                                   justifyContent: "space-between",
                                   alignItems: "center",
                                   padding: "8px 12px",
-                                  background: "#0c1822",
+                                  background: "#ffffff",
                                   borderRadius: "6px",
                                   fontSize: "12px",
                                 }}
                               >
                                 <div>
-                                  <strong style={{ color: primaryColor }}>P{evt.period} GOAL</strong>
-                                  <span style={{ marginLeft: "8px", color: "#f0f4f8" }}>
+                                  <strong style={{ color: "#155bc4" }}>P{evt.period} GOAL</strong>
+                                  <span style={{ marginLeft: "8px", color: "#182433" }}>
                                     {evtPlayer?.playerName || "Unassisted"}
                                   </span>
                                   <span style={{ marginLeft: "6px", color: "var(--muted)", fontSize: "11px" }}>
@@ -2360,10 +2233,10 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                     </div>
 
                     {/* Panel 2: Goalie Save Performance */}
-                    <div style={{ background: "#081017", borderRadius: "10px", border: "1px solid #162634", padding: "14px 18px" }}>
+                    <div style={{ background: "#ffffff", borderRadius: "10px", border: "1px solid #dce3eb", padding: "14px 18px" }}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
-                        <h5 style={{ margin: 0, fontSize: "13px", color: "#f0f4f8" }}>
-                          🥅 Goalie Performance &amp; Saves ({saveEvents.length})
+                        <h5 style={{ margin: 0, fontSize: "13px", color: "#182433" }}>
+                          Goalie Performance &amp; Saves ({homeSaves + awaySaves})
                         </h5>
                         <span style={{ fontSize: "11px", color: "var(--muted)" }}>SV% &amp; Shots Faced</span>
                       </div>
@@ -2380,24 +2253,24 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                         <tbody>
                           <tr>
                             <td><strong>{activeSelectedGame.away_name}</strong> (Away)</td>
-                            <td style={{ textAlign: "center", color: primaryColor, fontWeight: 700 }}>{awaySaves}</td>
+                            <td style={{ textAlign: "center", color: "#155bc4", fontWeight: 700 }}>{awaySaves}</td>
                             <td style={{ textAlign: "center" }}>{awayGA}</td>
                             <td style={{ textAlign: "center" }}>{awayShots}</td>
-                            <td style={{ textAlign: "right", fontWeight: 700, color: "#10b981" }}>{awaySvPct}</td>
+                            <td style={{ textAlign: "right", fontWeight: 700, color: "#087548" }}>{awaySvPct}</td>
                           </tr>
                           <tr>
                             <td><strong>{activeSelectedGame.home_name}</strong> (Home)</td>
-                            <td style={{ textAlign: "center", color: primaryColor, fontWeight: 700 }}>{homeSaves}</td>
+                            <td style={{ textAlign: "center", color: "#155bc4", fontWeight: 700 }}>{homeSaves}</td>
                             <td style={{ textAlign: "center" }}>{homeGA}</td>
                             <td style={{ textAlign: "center" }}>{homeShots}</td>
-                            <td style={{ textAlign: "right", fontWeight: 700, color: "#10b981" }}>{homeSvPct}</td>
+                            <td style={{ textAlign: "right", fontWeight: 700, color: "#087548" }}>{homeSvPct}</td>
                           </tr>
                         </tbody>
                       </table>
                     </div>
                   </div>
 
-                  {/* Upload Highlights / Video Clips inside Back-End Game Centre */}
+                  {/* Upload Highlights / Video Clips inside Back-End Game centre */}
                   <div style={{ marginTop: "20px" }}>
                     <TheScoreClipsCarousel
                       gameId={activeSelectedGame.id}
@@ -2415,9 +2288,21 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
         {/* Tab 6: Settings (Top Right Access per Video 1) */}
         {activeTab === "settings" && (
           <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+            <section className="panel">
+              <h3>Arenas &amp; Rinks</h3>
+              {data.rinkError && <p role="alert">Unable to load rinks. Check your league assignment.</p>}
+              {venues.map(v=><p key={v.id}>{v.name} · {v.time_zone} · {rinks.filter(r=>r.venue_id===v.id).map(r=>r.name).join(", ")}</p>)}
+              <ArenaForm leagueId={league.id} venues={venues}/>
+            </section>
+            {data.sandbox && <section className="panel"><h3>Test inbox</h3>
+              {registrations.map(r=><p key={r.id}><button type="button" className="button" onClick={async()=>setWaiverMessage(await simulateWaiverAction(league.id,r.seasonId,r.id))}>
+                Simulate waiver · {r.playerName} · {seasons.find(s=>s.id===r.seasonId)?.name}</button></p>)}
+              <p role="status">{waiverMessage}</p>
+              {data.inbox.map((mail,i)=><p key={i}>{mail.recipient} · {mail.subject} · {new Date(mail.created_at).toLocaleString()}</p>)}
+            </section>}
             {/* Branding Color Picker */}
-            <div style={{ background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", padding: "20px" }}>
-              <h3 style={{ margin: "0 0 4px", fontSize: "16px" }}>Public Website Brand Color Palette</h3>
+            <div style={{ background: "#ffffff", border: "1px solid #dce3eb", borderRadius: "12px", padding: "20px" }}>
+              <h3 style={{ margin: "0 0 4px", fontSize: "16px" }}>Brand colour</h3>
               <p style={{ margin: "0 0 16px", fontSize: "12.5px", color: "var(--muted)" }}>
                 Choose the brand accent color for your public league website (e.g. Wave Blue, Orange, Neon Lime).
               </p>
@@ -2437,9 +2322,9 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                         gap: "8px",
                         padding: "8px 14px",
                         borderRadius: "8px",
-                        background: isSelected ? "rgba(255,255,255,0.12)" : "#081017",
-                        border: isSelected ? `2px solid ${preset.hex}` : "1px solid #1e3347",
-                        color: "#f0f4f8",
+                        background: isSelected ? "rgba(255,255,255,0.12)" : "#ffffff",
+                        border: isSelected ? `2px solid ${preset.hex}` : "1px solid #cbd5e1",
+                        color: "#182433",
                         cursor: "pointer",
                         fontSize: "12.5px",
                         fontWeight: isSelected ? 800 : 500,
@@ -2461,17 +2346,19 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
               </div>
 
               {brandingMsg && (
-                <p style={{ margin: 0, fontSize: "12px", color: "#10b981", fontWeight: 600 }}>
+                <p style={{ margin: 0, fontSize: "12px", color: "#087548", fontWeight: 600 }}>
                   ✓ {brandingMsg}
                 </p>
               )}
             </div>
 
             {/* Custom Domain Settings */}
-            <div style={{ background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", padding: "20px" }}>
-              <h3 style={{ margin: "0 0 4px", fontSize: "16px" }}>Custom Domain Name</h3>
+            <div style={{ background: "#ffffff", border: "1px solid #dce3eb", borderRadius: "12px", padding: "20px" }}>
+              <h3 style={{ margin: "0 0 4px", fontSize: "16px" }}>Domains</h3>
               <p style={{ margin: "0 0 14px", fontSize: "12.5px", color: "var(--muted)" }}>
-                Route your public league portal to your custom web domain.
+                Primary domain · {data.primaryHost} ({data.verified?"verified":"pending verification"})<br/>
+                Fallback domain · {data.fallbackHost}<br/>
+                Proposed domain
               </p>
               <form onSubmit={handleSaveDomain} style={{ display: "flex", gap: "10px", maxWidth: "500px" }}>
                 <input
@@ -2481,11 +2368,11 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                   placeholder="e.g. wavehockey.com"
                   style={{
                     flex: 1,
-                    background: "#081017",
-                    border: "1px solid #1e3347",
+                    background: "#ffffff",
+                    border: "1px solid #cbd5e1",
                     borderRadius: "8px",
                     padding: "8px 12px",
-                    color: "#f0f4f8",
+                    color: "#182433",
                     fontSize: "13px",
                   }}
                 />
@@ -2495,21 +2382,23 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                   className="button button-sm primary"
                   style={{ padding: "8px 16px", fontSize: "12.5px", fontWeight: 700 }}
                 >
-                  {isDomainPending ? "Saving…" : "Save Domain"}
+                  {isDomainPending ? "Saving…" : "Save proposal"}
                 </button>
               </form>
               {domainMsg && (
-                <p style={{ margin: "8px 0 0", fontSize: "12px", color: domainMsg.type === "success" ? "#10b981" : "#f87171" }}>
+                <p style={{ margin: "8px 0 0", fontSize: "12px", color: domainMsg.type === "success" ? "#087548" : "#b42318" }}>
                   {domainMsg.text}
                 </p>
               )}
             </div>
 
             {/* Staff & Governance Management */}
-            <div style={{ background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", padding: "20px" }}>
+            <div style={{ background: "#ffffff", border: "1px solid #dce3eb", borderRadius: "12px", padding: "20px" }}>
               <h3 style={{ margin: "0 0 4px", fontSize: "16px" }}>League Officials &amp; Staff</h3>
               <p style={{ margin: "0 0 14px", fontSize: "12.5px", color: "var(--muted)" }}>
-                Assign commissioners, scorekeepers, and referees.
+                Commissioner · {data.commissioner}<br/>
+                {data.platformAccess ? "Your access is inherited from the platform." : "Your access is assigned by the league."}
+                {data.staffError && <strong role="alert"> Staff could not be loaded. Check league permissions.</strong>}
               </p>
               <form onSubmit={handleAddStaff} style={{ display: "flex", gap: "10px", flexWrap: "wrap", marginBottom: "16px" }}>
                 <input
@@ -2520,11 +2409,11 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                   required
                   style={{
                     minWidth: "240px",
-                    background: "#081017",
-                    border: "1px solid #1e3347",
+                    background: "#ffffff",
+                    border: "1px solid #cbd5e1",
                     borderRadius: "8px",
                     padding: "8px 12px",
-                    color: "#f0f4f8",
+                    color: "#182433",
                     fontSize: "13px",
                   }}
                 />
@@ -2532,11 +2421,11 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                   value={staffRole}
                   onChange={(e) => setStaffRole(e.target.value)}
                   style={{
-                    background: "#081017",
-                    border: "1px solid #1e3347",
+                    background: "#ffffff",
+                    border: "1px solid #cbd5e1",
                     borderRadius: "8px",
                     padding: "8px 12px",
-                    color: "#f0f4f8",
+                    color: "#182433",
                     fontSize: "13px",
                   }}
                 >
@@ -2555,14 +2444,14 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
               </form>
 
               {staffMsg && (
-                <p style={{ margin: "0 0 12px", fontSize: "12px", color: staffMsg.type === "success" ? "#10b981" : "#f87171" }}>
+                <p style={{ margin: "0 0 12px", fontSize: "12px", color: staffMsg.type === "success" ? "#087548" : "#b42318" }}>
                   {staffMsg.text}
                 </p>
               )}
 
-              <div style={{ borderTop: "1px solid #162634", paddingTop: "12px" }}>
+              <div style={{ borderTop: "1px solid #dce3eb", paddingTop: "12px" }}>
                 <span style={{ fontSize: "12px", color: "var(--muted)", display: "block", marginBottom: "8px" }}>
-                  Active Governance Personnel ({staff.length})
+                  Staff
                 </span>
                 {staff.map((s) => (
                   <div
@@ -2572,7 +2461,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                       justifyContent: "space-between",
                       alignItems: "center",
                       padding: "8px 12px",
-                      background: "#081017",
+                      background: "#ffffff",
                       borderRadius: "6px",
                       marginBottom: "6px",
                     }}
@@ -2585,7 +2474,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                       type="button"
                       onClick={() => handleRemoveStaff(s.user_id, s.role)}
                       disabled={isStaffPending}
-                      style={{ background: "none", border: "none", color: "#f87171", cursor: "pointer", fontSize: "12px" }}
+                      style={{ background: "none", border: "none", color: "#b42318", cursor: "pointer", fontSize: "12px" }}
                     >
                       Remove
                     </button>
@@ -2596,7 +2485,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
 
             {/* Standings Rules & Tiebreakers */}
             {settings && (
-              <div style={{ background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", padding: "20px" }}>
+              <div style={{ background: "#ffffff", border: "1px solid #dce3eb", borderRadius: "12px", padding: "20px" }}>
                 <h3 style={{ margin: "0 0 4px", fontSize: "16px" }}>Competition Rules &amp; Overtime Settings</h3>
                 <SeasonSettingsForm
                   seasonId={settings.season_id || seasons[0]?.id || ""}
@@ -2611,8 +2500,8 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
 
       {/* MODAL 1: Add Season Modal */}
       {showAddSeasonModal && (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.8)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: "20px" }}>
-          <div style={{ background: "#0c1822", border: "1px solid #1e3347", borderRadius: "14px", padding: "24px", maxWidth: "420px", width: "100%" }}>
+        <div data-modal role="dialog" aria-modal="true" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.8)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: "20px" }}>
+          <div style={{ background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "14px", padding: "24px", maxWidth: "420px", width: "100%" }}>
             <h3 style={{ margin: "0 0 6px", fontSize: "16px" }}>+ Add New Season</h3>
             <p style={{ margin: "0 0 16px", fontSize: "12px", color: "var(--muted)" }}>
               Create a new competition session (e.g. Winter 2026, Summer 2027).
@@ -2626,11 +2515,11 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                   onChange={(e) => setNewSeasonName(e.target.value)}
                   placeholder="e.g. Winter 2026"
                   required
-                  style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 12px", color: "#f0f4f8", fontSize: "13px" }}
+                  style={{ width: "100%", background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "8px 12px", color: "#182433", fontSize: "13px" }}
                 />
               </label>
               {seasonActionMsg && (
-                <p style={{ fontSize: "12px", color: "#f87171", margin: "0 0 12px" }}>{seasonActionMsg}</p>
+                <p style={{ fontSize: "12px", color: "#b42318", margin: "0 0 12px" }}>{seasonActionMsg}</p>
               )}
               <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end" }}>
                 <button type="button" onClick={() => setShowAddSeasonModal(false)} className="button button-outline" style={{ fontSize: "12px" }}>
@@ -2647,8 +2536,8 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
 
       {/* MODAL 2: Edit Season Modal (Drill-down per Video 1) */}
       {editingSeason && (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.8)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: "20px" }}>
-          <div style={{ background: "#0c1822", border: "1px solid #1e3347", borderRadius: "14px", padding: "24px", maxWidth: "420px", width: "100%" }}>
+        <div data-modal role="dialog" aria-modal="true" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.8)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: "20px" }}>
+          <div style={{ background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "14px", padding: "24px", maxWidth: "420px", width: "100%" }}>
             <h3 style={{ margin: "0 0 6px", fontSize: "16px" }}>Edit Season</h3>
             <p style={{ margin: "0 0 16px", fontSize: "12px", color: "var(--muted)" }}>
               Update the name for this competition session.
@@ -2661,11 +2550,11 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                   value={editingSeason.name}
                   onChange={(e) => setEditingSeason({ ...editingSeason, name: e.target.value })}
                   required
-                  style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 12px", color: "#f0f4f8", fontSize: "13px" }}
+                  style={{ width: "100%", background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "8px 12px", color: "#182433", fontSize: "13px" }}
                 />
               </label>
               {seasonActionMsg && (
-                <p style={{ fontSize: "12px", color: "#f87171", margin: "0 0 12px" }}>{seasonActionMsg}</p>
+                <p style={{ fontSize: "12px", color: "#b42318", margin: "0 0 12px" }}>{seasonActionMsg}</p>
               )}
               <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end" }}>
                 <button type="button" onClick={() => setEditingSeason(null)} className="button button-outline" style={{ fontSize: "12px" }}>
@@ -2682,8 +2571,8 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
 
       {/* MODAL 3: Add Division Modal */}
       {showAddDivisionModal && (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.8)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: "20px" }}>
-          <div style={{ background: "#0c1822", border: "1px solid #1e3347", borderRadius: "14px", padding: "24px", maxWidth: "420px", width: "100%" }}>
+        <div data-modal role="dialog" aria-modal="true" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.8)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: "20px" }}>
+          <div style={{ background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "14px", padding: "24px", maxWidth: "420px", width: "100%" }}>
             <h3 style={{ margin: "0 0 6px", fontSize: "16px" }}>+ Add New Division</h3>
             <p style={{ margin: "0 0 16px", fontSize: "12px", color: "var(--muted)" }}>
               Create a flight or tier (e.g. Premier, Division B, Masters).
@@ -2697,7 +2586,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                   onChange={(e) => setNewDivisionName(e.target.value)}
                   placeholder="e.g. Premier Flight"
                   required
-                  style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 12px", color: "#f0f4f8", fontSize: "13px" }}
+                  style={{ width: "100%", background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "8px 12px", color: "#182433", fontSize: "13px" }}
                 />
               </label>
               <label style={{ display: "block", marginBottom: "14px" }}>
@@ -2705,7 +2594,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                 <select
                   value={newDivisionSeasonId}
                   onChange={(e) => setNewDivisionSeasonId(e.target.value)}
-                  style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 12px", color: "#f0f4f8", fontSize: "13px" }}
+                  style={{ width: "100%", background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "8px 12px", color: "#182433", fontSize: "13px" }}
                 >
                   {seasons.map((s) => (
                     <option key={s.id} value={s.id}>{s.name}</option>
@@ -2713,7 +2602,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                 </select>
               </label>
               {divisionActionMsg && (
-                <p style={{ fontSize: "12px", color: "#f87171", margin: "0 0 12px" }}>{divisionActionMsg}</p>
+                <p style={{ fontSize: "12px", color: "#b42318", margin: "0 0 12px" }}>{divisionActionMsg}</p>
               )}
               <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end" }}>
                 <button type="button" onClick={() => setShowAddDivisionModal(false)} className="button button-outline" style={{ fontSize: "12px" }}>
@@ -2730,8 +2619,8 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
 
       {/* MODAL 4: Edit Division Modal (Drill-down per Video 1) */}
       {editingDivision && (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.8)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: "20px" }}>
-          <div style={{ background: "#0c1822", border: "1px solid #1e3347", borderRadius: "14px", padding: "24px", maxWidth: "420px", width: "100%" }}>
+        <div data-modal role="dialog" aria-modal="true" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.8)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: "20px" }}>
+          <div style={{ background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "14px", padding: "24px", maxWidth: "420px", width: "100%" }}>
             <h3 style={{ margin: "0 0 6px", fontSize: "16px" }}>Edit Division</h3>
             <p style={{ margin: "0 0 16px", fontSize: "12px", color: "var(--muted)" }}>
               Update division name or reassign to another season.
@@ -2744,7 +2633,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                   value={editingDivision.name}
                   onChange={(e) => setEditingDivision({ ...editingDivision, name: e.target.value })}
                   required
-                  style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 12px", color: "#f0f4f8", fontSize: "13px" }}
+                  style={{ width: "100%", background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "8px 12px", color: "#182433", fontSize: "13px" }}
                 />
               </label>
               <label style={{ display: "block", marginBottom: "14px" }}>
@@ -2752,7 +2641,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                 <select
                   value={editingDivision.season_id}
                   onChange={(e) => setEditingDivision({ ...editingDivision, season_id: e.target.value })}
-                  style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 12px", color: "#f0f4f8", fontSize: "13px" }}
+                  style={{ width: "100%", background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "8px 12px", color: "#182433", fontSize: "13px" }}
                 >
                   {seasons.map((s) => (
                     <option key={s.id} value={s.id}>{s.name}</option>
@@ -2760,7 +2649,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                 </select>
               </label>
               {divisionActionMsg && (
-                <p style={{ fontSize: "12px", color: "#f87171", margin: "0 0 12px" }}>{divisionActionMsg}</p>
+                <p style={{ fontSize: "12px", color: "#b42318", margin: "0 0 12px" }}>{divisionActionMsg}</p>
               )}
               <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end" }}>
                 <button type="button" onClick={() => setEditingDivision(null)} className="button button-outline" style={{ fontSize: "12px" }}>
@@ -2777,9 +2666,9 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
 
       {/* MODAL 5: Add Team Modal */}
       {showAddTeamModal && (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.8)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: "20px" }}>
-          <div style={{ background: "#0c1822", border: "1px solid #1e3347", borderRadius: "14px", padding: "24px", maxWidth: "420px", width: "100%" }}>
-            <h3 style={{ margin: "0 0 6px", fontSize: "16px" }}>+ Add Team to League</h3>
+        <div data-modal role="dialog" aria-modal="true" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.8)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: "20px" }}>
+          <div style={{ background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "14px", padding: "24px", maxWidth: "420px", width: "100%" }}>
+            <h3 style={{ margin: "0 0 6px", fontSize: "16px" }}>Add team</h3>
             <p style={{ margin: "0 0 16px", fontSize: "12px", color: "var(--muted)" }}>
               Register a team into an active division.
             </p>
@@ -2792,7 +2681,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                   onChange={(e) => setNewTeamName(e.target.value)}
                   placeholder="e.g. Northern Wolves"
                   required
-                  style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 12px", color: "#f0f4f8", fontSize: "13px" }}
+                  style={{ width: "100%", background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "8px 12px", color: "#182433", fontSize: "13px" }}
                 />
               </label>
               <label style={{ display: "block", marginBottom: "14px" }}>
@@ -2800,21 +2689,22 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                 <select
                   value={newTeamDivisionId}
                   onChange={(e) => setNewTeamDivisionId(e.target.value)}
-                  style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 12px", color: "#f0f4f8", fontSize: "13px" }}
+                  style={{ width: "100%", background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "8px 12px", color: "#182433", fontSize: "13px" }}
                 >
                   {divisions.map((d) => (
                     <option key={d.id} value={d.id}>{d.name} ({d.season_name})</option>
                   ))}
                 </select>
               </label>
+              {!newTeamDivisionId && <p role="alert">Create a division before adding a team.</p>}
               {teamActionMsg && (
-                <p style={{ fontSize: "12px", color: "#f87171", margin: "0 0 12px" }}>{teamActionMsg}</p>
+                <p style={{ fontSize: "12px", color: "#b42318", margin: "0 0 12px" }}>{teamActionMsg}</p>
               )}
               <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end" }}>
                 <button type="button" onClick={() => setShowAddTeamModal(false)} className="button button-outline" style={{ fontSize: "12px" }}>
                   Cancel
                 </button>
-                <button type="submit" disabled={teamActionPending} className="button primary" style={{ fontSize: "12px", fontWeight: 700 }}>
+                <button type="submit" disabled={teamActionPending || !newTeamDivisionId} className="button primary" style={{ fontSize: "12px", fontWeight: 700 }}>
                   {teamActionPending ? "Saving…" : "Add Team"}
                 </button>
               </div>
@@ -2825,8 +2715,8 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
 
       {/* MODAL 6: Edit Team & Payment Settings Modal */}
       {editTeamModal && (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.8)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: "20px" }}>
-          <div style={{ background: "#0c1822", border: "1px solid #1e3347", borderRadius: "14px", padding: "24px", maxWidth: "480px", width: "100%", maxHeight: "90vh", overflowY: "auto" }}>
+        <div data-modal role="dialog" aria-modal="true" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.8)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: "20px" }}>
+          <div style={{ background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "14px", padding: "24px", maxWidth: "480px", width: "100%", maxHeight: "90vh", overflowY: "auto" }}>
             <h3 style={{ margin: "0 0 6px", fontSize: "16px" }}>Edit Team &amp; Billing Settings</h3>
             <p style={{ margin: "0 0 16px", fontSize: "12px", color: "var(--muted)" }}>
               Update team details, payment method, fees, and GoHighLevel invoicing.
@@ -2839,7 +2729,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                   value={editTeamModal.name}
                   onChange={(e) => setEditTeamModal({ ...editTeamModal, name: e.target.value })}
                   required
-                  style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 12px", color: "#f0f4f8", fontSize: "13px" }}
+                  style={{ width: "100%", background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "8px 12px", color: "#182433", fontSize: "13px" }}
                 />
               </label>
               <label style={{ display: "block", marginBottom: "12px" }}>
@@ -2847,7 +2737,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                 <select
                   value={editTeamModal.divisionId}
                   onChange={(e) => setEditTeamModal({ ...editTeamModal, divisionId: e.target.value })}
-                  style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 12px", color: "#f0f4f8", fontSize: "13px" }}
+                  style={{ width: "100%", background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "8px 12px", color: "#182433", fontSize: "13px" }}
                 >
                   {divisions.map((d) => (
                     <option key={d.id} value={d.id}>{d.name} ({d.season_name})</option>
@@ -2860,7 +2750,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                 <select
                   value={editTeamModal.paymentMethod}
                   onChange={(e) => setEditTeamModal({ ...editTeamModal, paymentMethod: e.target.value as "team_manager" | "players" })}
-                  style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 12px", color: "#f0f4f8", fontSize: "13px" }}
+                  style={{ width: "100%", background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "8px 12px", color: "#182433", fontSize: "13px" }}
                 >
                   <option value="team_manager">Team Manager Pays</option>
                   <option value="players">Players Pay Individually</option>
@@ -2869,7 +2759,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
 
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", marginBottom: "12px" }}>
                 <label>
-                  <span style={{ display: "block", fontSize: "12px", marginBottom: "6px" }}>Team Fee ($)</span>
+                  <span style={{ display: "block", fontSize: "12px", marginBottom: "6px" }}>Team fee <small>CAD</small></span>
                   <input
                     type="number"
                     step="0.01"
@@ -2877,12 +2767,12 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                     placeholder="5000.00"
                     value={editTeamModal.teamFeeDollars}
                     onChange={(e) => setEditTeamModal({ ...editTeamModal, teamFeeDollars: e.target.value })}
-                    style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 12px", color: "#f0f4f8", fontSize: "13px" }}
+                    style={{ width: "100%", background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "8px 12px", color: "#182433", fontSize: "13px" }}
                   />
                 </label>
                 {editTeamModal.paymentMethod === "players" ? (
                   <label>
-                    <span style={{ display: "block", fontSize: "12px", marginBottom: "6px" }}>Player Fee ($)</span>
+                    <span style={{ display: "block", fontSize: "12px", marginBottom: "6px" }}>Player fee (CAD)</span>
                     <input
                       type="number"
                       step="0.01"
@@ -2890,49 +2780,41 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                       placeholder="500.00"
                       value={editTeamModal.playerFeeDollars}
                       onChange={(e) => setEditTeamModal({ ...editTeamModal, playerFeeDollars: e.target.value })}
-                      style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 12px", color: "#f0f4f8", fontSize: "13px" }}
+                      style={{ width: "100%", background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "8px 12px", color: "#182433", fontSize: "13px" }}
                     />
                   </label>
                 ) : (
-                  <label>
-                    <span style={{ display: "block", fontSize: "12px", marginBottom: "6px" }}>Paid to Date ($)</span>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      value={editTeamModal.paidDollars}
-                      onChange={(e) => setEditTeamModal({ ...editTeamModal, paidDollars: e.target.value })}
-                      style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 12px", color: "#f0f4f8", fontSize: "13px" }}
-                    />
-                  </label>
+                  <PaymentHistory league={league.id} entry={editTeamModal.entryId} receipts={data.receipts} sandbox={data.sandbox}/>
                 )}
               </div>
 
               {editTeamModal.paymentMethod === "team_manager" && (
                 <>
                   <label style={{ display: "block", marginBottom: "12px" }}>
-                    <span style={{ display: "block", fontSize: "12px", marginBottom: "6px" }}>Team Manager Email (for GHL Invoice)</span>
+                    <span style={{ display: "block", fontSize: "12px", marginBottom: "6px" }}>Billing email</span>
                     <input
                       type="email"
                       placeholder="captain@team.com"
+                      required={editTeamModal.createGhlInvoiceNow}
                       value={editTeamModal.managerEmail}
                       onChange={(e) => setEditTeamModal({ ...editTeamModal, managerEmail: e.target.value })}
-                      style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 12px", color: "#f0f4f8", fontSize: "13px" }}
+                      style={{ width: "100%", background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "8px 12px", color: "#182433", fontSize: "13px" }}
                     />
                   </label>
                   <label style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "14px", fontSize: "12px", color: "var(--text)", cursor: "pointer" }}>
                     <input
                       type="checkbox"
-                      checked={editTeamModal.createGhlInvoiceNow}
+                      disabled={data.sandbox} checked={editTeamModal.createGhlInvoiceNow}
                       onChange={(e) => setEditTeamModal({ ...editTeamModal, createGhlInvoiceNow: e.target.checked })}
                     />
-                    <span>Create GoHighLevel invoice for Team Manager now</span>
+                    <span>Create invoice</span>
+                    {editTeamModal.createGhlInvoiceNow && <strong>GoHighLevel · {editTeamModal.managerEmail || "Enter a billing email"} · {cad(Math.round(Number(editTeamModal.teamFeeDollars)*100))}</strong>}
                   </label>
                 </>
               )}
 
               {teamActionMsg && (
-                <p style={{ fontSize: "12px", color: "#f87171", margin: "0 0 12px" }}>{teamActionMsg}</p>
+                <p style={{ fontSize: "12px", color: "#b42318", margin: "0 0 12px" }}>{teamActionMsg}</p>
               )}
               <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end" }}>
                 <button type="button" onClick={() => setEditTeamModal(null)} className="button button-outline" style={{ fontSize: "12px" }}>
@@ -2949,12 +2831,9 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
 
       {/* MODAL 6b: Edit Player Modal (Rosters Tab) */}
       {editPlayerModal && (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.8)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: "20px" }}>
-          <div style={{ background: "#0c1822", border: "1px solid #1e3347", borderRadius: "14px", padding: "24px", maxWidth: "460px", width: "100%" }}>
+        <div data-modal role="dialog" aria-modal="true" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.8)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: "20px" }}>
+          <div style={{ background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "14px", padding: "24px", maxWidth: "460px", width: "100%" }}>
             <h3 style={{ margin: "0 0 6px", fontSize: "16px" }}>Edit Player Details</h3>
-            <p style={{ margin: "0 0 16px", fontSize: "12px", color: "var(--muted)" }}>
-              Update player name, email (GHL link), jersey number, position, or payment status.
-            </p>
             <form onSubmit={handleUpdatePlayer}>
               <label style={{ display: "block", marginBottom: "12px" }}>
                 <span style={{ display: "block", fontSize: "12px", marginBottom: "6px" }}>Player Full Name</span>
@@ -2963,29 +2842,29 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                   value={editPlayerModal.name}
                   onChange={(e) => setEditPlayerModal({ ...editPlayerModal, name: e.target.value })}
                   required
-                  style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 12px", color: "#f0f4f8", fontSize: "13px" }}
+                  style={{ width: "100%", background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "8px 12px", color: "#182433", fontSize: "13px" }}
                 />
               </label>
               <label style={{ display: "block", marginBottom: "12px" }}>
-                <span style={{ display: "block", fontSize: "12px", marginBottom: "6px" }}>Email Address</span>
+                <span style={{ display: "block", fontSize: "12px", marginBottom: "6px" }}>Email</span><span className="field-help">Optional. Links an existing account.</span>
                 <input
                   type="email"
                   value={editPlayerModal.email}
                   onChange={(e) => setEditPlayerModal({ ...editPlayerModal, email: e.target.value })}
                   placeholder="player@example.com"
-                  style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 12px", color: "#f0f4f8", fontSize: "13px" }}
+                  style={{ width: "100%", background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "8px 12px", color: "#182433", fontSize: "13px" }}
                 />
               </label>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", marginBottom: "12px" }}>
                 <label>
-                  <span style={{ display: "block", fontSize: "12px", marginBottom: "6px" }}>Jersey #</span>
+                  <span style={{ display: "block", fontSize: "12px", marginBottom: "6px" }}>Number</span>
                   <input
                     type="number"
                     min={0}
                     max={99}
                     value={editPlayerModal.jersey}
                     onChange={(e) => setEditPlayerModal({ ...editPlayerModal, jersey: e.target.value })}
-                    style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 12px", color: "#f0f4f8", fontSize: "13px" }}
+                    style={{ width: "100%", background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "8px 12px", color: "#182433", fontSize: "13px" }}
                   />
                 </label>
                 <label>
@@ -2993,35 +2872,25 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                   <select
                     value={editPlayerModal.position}
                     onChange={(e) => setEditPlayerModal({ ...editPlayerModal, position: e.target.value })}
-                    style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 12px", color: "#f0f4f8", fontSize: "13px" }}
+                    style={{ width: "100%", background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "8px 12px", color: "#182433", fontSize: "13px" }}
                   >
-                    <option value="F">Forward (F)</option>
-                    <option value="C">Centre (C)</option>
-                    <option value="LW">Left Wing (LW)</option>
-                    <option value="RW">Right Wing (RW)</option>
-                    <option value="D">Defence (D)</option>
-                    <option value="G">Goalie (G)</option>
+                    <option value="F">Forward</option>
+                    <option value="C">Centre</option>
+                    <option value="LW">Left Wing</option>
+                    <option value="RW">Right Wing</option>
+                    <option value="D">Defence</option>
+                    <option value="G">Goalie</option>
                   </select>
                 </label>
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", marginBottom: "14px" }}>
-                <label>
-                  <span style={{ display: "block", fontSize: "12px", marginBottom: "6px" }}>Paid to Date ($)</span>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={editPlayerModal.paidDollars}
-                    onChange={(e) => setEditPlayerModal({ ...editPlayerModal, paidDollars: e.target.value })}
-                    style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 12px", color: "#f0f4f8", fontSize: "13px" }}
-                  />
-                </label>
+                {teams.find(t=>t.entry_id===editPlayerModal.teamEntryId)?.paymentMethod==="players" && <PaymentHistory league={league.id} entry={editPlayerModal.teamEntryId} player={editPlayerModal.playerId} receipts={data.receipts} sandbox={data.sandbox}/>}
                 <label>
                   <span style={{ display: "block", fontSize: "12px", marginBottom: "6px" }}>Roster Status</span>
                   <select
                     value={editPlayerModal.status}
                     onChange={(e) => setEditPlayerModal({ ...editPlayerModal, status: e.target.value as "active" | "inactive" })}
-                    style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 12px", color: "#f0f4f8", fontSize: "13px" }}
+                    style={{ width: "100%", background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "8px 12px", color: "#182433", fontSize: "13px" }}
                   >
                     <option value="active">Active</option>
                     <option value="inactive">Inactive</option>
@@ -3029,7 +2898,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                 </label>
               </div>
               {playerActionMsg && (
-                <p style={{ fontSize: "12px", color: "#f87171", margin: "0 0 12px" }}>{playerActionMsg}</p>
+                <p style={{ fontSize: "12px", color: "#b42318", margin: "0 0 12px" }}>{playerActionMsg}</p>
               )}
               <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end" }}>
                 <button type="button" onClick={() => setEditPlayerModal(null)} className="button button-outline" style={{ fontSize: "12px" }}>
@@ -3046,12 +2915,9 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
 
       {/* MODAL 7: Add Player Modal (Rosters Tab per Video 1) */}
       {showAddPlayerModal && (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.8)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: "20px" }}>
-          <div style={{ background: "#0c1822", border: "1px solid #1e3347", borderRadius: "14px", padding: "24px", maxWidth: "440px", width: "100%" }}>
-            <h3 style={{ margin: "0 0 6px", fontSize: "16px" }}>+ Add Player to Roster</h3>
-            <p style={{ margin: "0 0 16px", fontSize: "12px", color: "var(--muted)" }}>
-              Directly assign an athlete to an active team roster with jersey and position.
-            </p>
+        <div data-modal role="dialog" aria-modal="true" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.8)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: "20px" }}>
+          <div style={{ background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "14px", padding: "24px", maxWidth: "440px", width: "100%" }}>
+            <h3 style={{ margin: "0 0 6px", fontSize: "16px" }}>Add player</h3>
             <form onSubmit={handleCreatePlayer}>
               <label style={{ display: "block", marginBottom: "12px" }}>
                 <span style={{ display: "block", fontSize: "12px", marginBottom: "6px" }}>Player Full Name</span>
@@ -3061,7 +2927,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                   onChange={(e) => setNewPlayerName(e.target.value)}
                   placeholder="e.g. Connor Bedard"
                   required
-                  style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 12px", color: "#f0f4f8", fontSize: "13px" }}
+                  style={{ width: "100%", background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "8px 12px", color: "#182433", fontSize: "13px" }}
                 />
               </label>
 
@@ -3070,7 +2936,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                 <select
                   value={newPlayerTeamEntryId}
                   onChange={(e) => setNewPlayerTeamEntryId(e.target.value)}
-                  style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 12px", color: "#f0f4f8", fontSize: "13px" }}
+                  style={{ width: "100%", background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "8px 12px", color: "#182433", fontSize: "13px" }}
                 >
                   {teams.map((t) => (
                     <option key={t.entry_id} value={t.entry_id}>{t.name} ({t.division_name})</option>
@@ -3079,19 +2945,19 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
               </label>
 
               <label style={{ display: "block", marginBottom: "12px" }}>
-                <span style={{ display: "block", fontSize: "12px", marginBottom: "6px" }}>Player Email Address (Optional / Account Linking)</span>
+                <span style={{ display: "block", fontSize: "12px", marginBottom: "6px" }}>Email</span><span className="field-help">Optional. Links an existing account.</span>
                 <input
                   type="email"
                   value={newPlayerEmail}
                   onChange={(e) => setNewPlayerEmail(e.target.value)}
                   placeholder="athlete@example.com"
-                  style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 12px", color: "#f0f4f8", fontSize: "13px" }}
+                  style={{ width: "100%", background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "8px 12px", color: "#182433", fontSize: "13px" }}
                 />
               </label>
 
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", marginBottom: "12px" }}>
                 <label>
-                  <span style={{ display: "block", fontSize: "12px", marginBottom: "6px" }}>Jersey #</span>
+                  <span style={{ display: "block", fontSize: "12px", marginBottom: "6px" }}>Number</span>
                   <input
                     type="number"
                     value={newPlayerJersey}
@@ -3099,7 +2965,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                     placeholder="e.g. 97"
                     min="0"
                     max="99"
-                    style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 12px", color: "#f0f4f8", fontSize: "13px" }}
+                    style={{ width: "100%", background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "8px 12px", color: "#182433", fontSize: "13px" }}
                   />
                 </label>
 
@@ -3108,11 +2974,11 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                   <select
                     value={newPlayerPosition}
                     onChange={(e) => setNewPlayerPosition(e.target.value)}
-                    style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 12px", color: "#f0f4f8", fontSize: "13px" }}
+                    style={{ width: "100%", background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "8px 12px", color: "#182433", fontSize: "13px" }}
                   >
-                    <option value="F">Forward (F)</option>
-                    <option value="D">Defense (D)</option>
-                    <option value="G">Goalie (G)</option>
+                    <option value="F">Forward</option>
+                    <option value="D">Defence</option>
+                    <option value="G">Goalie</option>
                   </select>
                 </label>
               </div>
@@ -3122,7 +2988,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
               </p>
 
               {playerActionMsg && (
-                <p style={{ fontSize: "12px", color: "#f87171", margin: "0 0 12px" }}>{playerActionMsg}</p>
+                <p style={{ fontSize: "12px", color: "#b42318", margin: "0 0 12px" }}>{playerActionMsg}</p>
               )}
 
               <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end" }}>
@@ -3140,11 +3006,11 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
 
       {/* MODAL 8: Add Game Modal */}
       {showAddGameModal && (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.8)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: "20px" }}>
-          <div style={{ background: "#0c1822", border: "1px solid #1e3347", borderRadius: "14px", padding: "24px", maxWidth: "440px", width: "100%" }}>
-            <h3 style={{ margin: "0 0 6px", fontSize: "16px" }}>+ Schedule Match Fixture</h3>
+        <div data-modal role="dialog" aria-modal="true" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.8)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: "20px" }}>
+          <div style={{ background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "14px", padding: "24px", maxWidth: "440px", width: "100%" }}>
+            <h3 style={{ margin: "0 0 6px", fontSize: "16px" }}>Add game</h3>
             <p style={{ margin: "0 0 16px", fontSize: "12px", color: "var(--muted)" }}>
-              Schedule a game matchup between two teams in this league.
+              {league.name}
             </p>
             <form onSubmit={handleCreateGame}>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", marginBottom: "12px" }}>
@@ -3153,10 +3019,10 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                   <select
                     value={gameHomeEntry}
                     onChange={(e) => setGameHomeEntry(e.target.value)}
-                    style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 12px", color: "#f0f4f8", fontSize: "13px" }}
+                    style={{ width: "100%", background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "8px 12px", color: "#182433", fontSize: "13px" }}
                   >
                     {teams.map((t) => (
-                      <option key={t.entry_id} value={t.entry_id}>{t.name}</option>
+                      <option key={t.entry_id} value={t.entry_id}>{t.name} · {t.season_name} · {t.division_name}</option>
                     ))}
                   </select>
                 </label>
@@ -3165,10 +3031,10 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                   <select
                     value={gameAwayEntry}
                     onChange={(e) => setGameAwayEntry(e.target.value)}
-                    style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 12px", color: "#f0f4f8", fontSize: "13px" }}
+                    style={{ width: "100%", background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "8px 12px", color: "#182433", fontSize: "13px" }}
                   >
                     {teams.map((t) => (
-                      <option key={t.entry_id} value={t.entry_id}>{t.name}</option>
+                      <option key={t.entry_id} value={t.entry_id}>{t.name} · {t.season_name} · {t.division_name}</option>
                     ))}
                   </select>
                 </label>
@@ -3181,7 +3047,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                   value={gameStartsAt}
                   onChange={(e) => setGameStartsAt(e.target.value)}
                   required
-                  style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 12px", color: "#f0f4f8", fontSize: "13px" }}
+                  style={{ width: "100%", background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "8px 12px", color: "#182433", fontSize: "13px" }}
                 />
               </label>
 
@@ -3191,25 +3057,33 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                   <select
                     value={gameRinkId}
                     onChange={(e) => setGameRinkId(e.target.value)}
-                    style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 12px", color: "#f0f4f8", fontSize: "13px" }}
+                    style={{ width: "100%", background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "8px 12px", color: "#182433", fontSize: "13px" }}
                   >
                     {rinks.map((r) => (
-                      <option key={r.id} value={r.id}>{r.name}</option>
+                      <option key={r.id} value={r.id}>{venues.find(v=>v.id===r.venue_id)?.name} · {r.name}</option>
                     ))}
                   </select>
                 </label>
               )}
 
+              <div className="league-fields">
+                <span>{home?.season_name} · {home?.division_name} · {gameVenue?.time_zone}</span>
+                <label>Duration (minutes)<input required type="number" min="15" max="360" value={duration} onChange={e=>setDuration(Number(e.target.value))}/></label>
+                <label>Competition stage<select value={stage} onChange={e=>setStage(e.target.value==="regular"?"regular":"playoffs")}>
+                  <option value="regular">Regular season</option><option value="playoffs">Playoffs</option>
+                </select></label>
+              </div>
+              {!gameVenue && <p role="alert">{data.rinkError?"Could not read rinks. Check league access.":"Create a rink in Settings under Arenas & Rinks."}</p>}
               {gameActionMsg && (
-                <p style={{ fontSize: "12px", color: "#f87171", margin: "0 0 12px" }}>{gameActionMsg}</p>
+                <p style={{ fontSize: "12px", color: "#b42318", margin: "0 0 12px" }}>{gameActionMsg}</p>
               )}
 
               <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end" }}>
                 <button type="button" onClick={() => setShowAddGameModal(false)} className="button button-outline" style={{ fontSize: "12px" }}>
                   Cancel
                 </button>
-                <button type="submit" disabled={gameActionPending} className="button primary" style={{ fontSize: "12px", fontWeight: 700 }}>
-                  {gameActionPending ? "Scheduling…" : "Save Match"}
+                <button type="submit" disabled={gameActionPending || !gameVenue} className="button primary" style={{ fontSize: "12px", fontWeight: 700 }}>
+                  {gameActionPending ? "Scheduling…" : "Save game"}
                 </button>
               </div>
             </form>
@@ -3219,12 +3093,12 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
 
       {/* MODAL 9: Record Play / Event Modal per Video 2 & Mark Meeting */}
       {showRecordPlayModal && activeSelectedGame && (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.8)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: "20px" }}>
-          <div style={{ background: "#0c1822", border: `2px solid ${primaryColor}`, borderRadius: "14px", padding: "24px", maxWidth: "480px", width: "100%" }}>
+        <div data-modal role="dialog" aria-modal="true" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.8)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: "20px" }}>
+          <div style={{ background: "#ffffff", border: `2px solid #155bc4`, borderRadius: "14px", padding: "24px", maxWidth: "480px", width: "100%" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
               <h3 style={{ margin: 0, fontSize: "17px" }}>+ Record Play</h3>
               {activeSelectedGame.status === "in_progress" && (
-                <span className="badge" style={{ fontSize: "11px", background: primaryColor, color: "#081017", fontWeight: 800 }}>LIVE</span>
+                <span className="badge" style={{ fontSize: "11px", background: "#155bc4", color: "#fff", fontWeight: 800 }}>LIVE</span>
               )}
             </div>
             <p style={{ margin: "0 0 16px", fontSize: "12.5px", color: "var(--muted)" }}>
@@ -3241,32 +3115,16 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                   padding: "8px 10px",
                   borderRadius: "8px",
                   border: "none",
-                  background: recordEventType === "goal" ? primaryColor : "#081017",
-                  color: recordEventType === "goal" ? "#081017" : "#f0f4f8",
+                  background: recordEventType === "goal" ? "#155bc4" : "#ffffff",
+                  color: recordEventType === "goal" ? "#ffffff" : "#182433",
                   fontWeight: 700,
                   fontSize: "12px",
                   cursor: "pointer",
                 }}
               >
-                🏒 Goal
+                Goal
               </button>
-              <button
-                type="button"
-                onClick={() => setRecordEventType("save")}
-                style={{
-                  flex: 1,
-                  padding: "8px 10px",
-                  borderRadius: "8px",
-                  border: "none",
-                  background: recordEventType === "save" ? primaryColor : "#081017",
-                  color: recordEventType === "save" ? "#081017" : "#f0f4f8",
-                  fontWeight: 700,
-                  fontSize: "12px",
-                  cursor: "pointer",
-                }}
-              >
-                🥅 Save
-              </button>
+              <Link className="button" href={"/schedule/"+activeSelectedGame.id+"/scorekeeping#shots"}>Shots and saves</Link>
               <button
                 type="button"
                 onClick={() => setRecordEventType("penalty")}
@@ -3275,21 +3133,21 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                   padding: "8px 10px",
                   borderRadius: "8px",
                   border: "none",
-                  background: recordEventType === "penalty" ? primaryColor : "#081017",
-                  color: recordEventType === "penalty" ? "#081017" : "#f0f4f8",
+                  background: recordEventType === "penalty" ? "#155bc4" : "#ffffff",
+                  color: recordEventType === "penalty" ? "#ffffff" : "#182433",
                   fontWeight: 700,
                   fontSize: "12px",
                   cursor: "pointer",
                 }}
               >
-                🟨 Penalty
+                Penalty
               </button>
             </div>
 
-            <form onSubmit={handleRecordPlay}>
+            <form className="play-entry" onSubmit={handleRecordPlay}>
               <label style={{ display: "block", marginBottom: "12px" }}>
                 <span style={{ display: "block", fontSize: "12px", marginBottom: "6px" }}>
-                  {recordEventType === "goal" ? "Scoring Team" : recordEventType === "save" ? "Defending Team (Goalie)" : "Penalized Team"}
+                  {recordEventType === "goal" ? "Scoring Team" : "Penalized Team"}
                 </span>
                 <select
                   value={recordEventTeamEntryId}
@@ -3298,10 +3156,9 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                     setRecordEventPlayerId("");
                     setRecordAssistOneId("");
                     setRecordAssistTwoId("");
-                    setRecordGoalieId("");
-                  }}
+                                }}
                   required
-                  style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 12px", color: "#f0f4f8", fontSize: "13px" }}
+                  style={{ width: "100%", background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "8px 12px", color: "#182433", fontSize: "13px" }}
                 >
                   <option value={activeSelectedGame.home_entry_id}>HOME: {activeSelectedGame.home_name}</option>
                   <option value={activeSelectedGame.away_entry_id}>AWAY: {activeSelectedGame.away_name}</option>
@@ -3313,11 +3170,11 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                   <label style={{ display: "block", marginBottom: "12px" }}>
                     <span style={{ display: "block", fontSize: "12px", marginBottom: "6px" }}>Goal Scorer (Player)</span>
                     <select
-                      value={recordEventPlayerId}
+                      required value={recordEventPlayerId}
                       onChange={(e) => setRecordEventPlayerId(e.target.value)}
-                      style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 12px", color: "#f0f4f8", fontSize: "13px" }}
+                      style={{ width: "100%", background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "8px 12px", color: "#182433", fontSize: "13px" }}
                     >
-                      <option value="">Unknown scorer</option>
+                      <option value="" disabled>Choose a scorer</option>
                       {(recordEventTeamEntryId === activeSelectedGame.home_entry_id ? homeTeamPlayers : awayTeamPlayers).map((p) => (
                         <option key={p.playerId} value={p.playerId}>
                           #{p.jerseyNumber || "0"} {p.playerName} ({p.position})
@@ -3331,7 +3188,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                       <select
                         value={recordAssistOneId}
                         onChange={(e) => setRecordAssistOneId(e.target.value)}
-                        style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 10px", color: "#f0f4f8", fontSize: "12.5px" }}
+                        style={{ width: "100%", background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "8px 10px", color: "#182433", fontSize: "12.5px" }}
                       >
                         <option value="">None</option>
                         {(recordEventTeamEntryId === activeSelectedGame.home_entry_id ? homeTeamPlayers : awayTeamPlayers).map((p) => (
@@ -3346,7 +3203,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                       <select
                         value={recordAssistTwoId}
                         onChange={(e) => setRecordAssistTwoId(e.target.value)}
-                        style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 10px", color: "#f0f4f8", fontSize: "12.5px" }}
+                        style={{ width: "100%", background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "8px 10px", color: "#182433", fontSize: "12.5px" }}
                       >
                         <option value="">None</option>
                         {(recordEventTeamEntryId === activeSelectedGame.home_entry_id ? homeTeamPlayers : awayTeamPlayers).map((p) => (
@@ -3358,14 +3215,14 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                     </label>
                   </div>
                 </>
-              ) : recordEventType === "penalty" ? (
+              ) : (
                 <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: "10px", marginBottom: "12px" }}>
                   <label>
                     <span style={{ display: "block", fontSize: "12px", marginBottom: "6px" }}>Penalized Player</span>
                     <select
-                      value={recordEventPlayerId}
+                      required value={recordEventPlayerId}
                       onChange={(e) => setRecordEventPlayerId(e.target.value)}
-                      style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 10px", color: "#f0f4f8", fontSize: "12.5px" }}
+                      style={{ width: "100%", background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "8px 10px", color: "#182433", fontSize: "12.5px" }}
                     >
                       <option value="">Team Bench / Unknown</option>
                       {(recordEventTeamEntryId === activeSelectedGame.home_entry_id ? homeTeamPlayers : awayTeamPlayers).map((p) => (
@@ -3380,7 +3237,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                     <select
                       value={recordPenaltyMinutes}
                       onChange={(e) => setRecordPenaltyMinutes(parseInt(e.target.value, 10))}
-                      style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 10px", color: "#f0f4f8", fontSize: "12.5px" }}
+                      style={{ width: "100%", background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "8px 10px", color: "#182433", fontSize: "12.5px" }}
                     >
                       <option value={2}>2 min (Minor)</option>
                       <option value={4}>4 min (Double)</option>
@@ -3389,22 +3246,6 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                     </select>
                   </label>
                 </div>
-              ) : (
-                <label style={{ display: "block", marginBottom: "12px" }}>
-                  <span style={{ display: "block", fontSize: "12px", marginBottom: "6px" }}>Goalie Credited with Save</span>
-                  <select
-                    value={recordGoalieId}
-                    onChange={(e) => setRecordGoalieId(e.target.value)}
-                    style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 12px", color: "#f0f4f8", fontSize: "13px" }}
-                  >
-                    <option value="">Default Starting Goalie</option>
-                    {(recordEventTeamEntryId === activeSelectedGame.home_entry_id ? (homeTeamGoalies.length ? homeTeamGoalies : homeTeamPlayers) : (awayTeamGoalies.length ? awayTeamGoalies : awayTeamPlayers)).map((p) => (
-                      <option key={p.playerId} value={p.playerId}>
-                        #{p.jerseyNumber || "0"} {p.playerName} ({p.position})
-                      </option>
-                    ))}
-                  </select>
-                </label>
               )}
 
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", marginBottom: "14px" }}>
@@ -3413,37 +3254,32 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                   <select
                     value={recordEventPeriod}
                     onChange={(e) => setRecordEventPeriod(parseInt(e.target.value, 10))}
-                    style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 12px", color: "#f0f4f8", fontSize: "13px" }}
+                    style={{ width: "100%", background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "8px 12px", color: "#182433", fontSize: "13px" }}
                   >
-                    <option value={1}>1st Period</option>
-                    <option value={2}>2nd Period</option>
-                    <option value={3}>3rd Period</option>
-                    <option value={4}>Overtime (OT)</option>
-                    <option value={5}>Shootout (SO)</option>
+                    {Array.from({length:regulationPeriods},(_,i)=><option key={i} value={i+1}>Period {i+1}</option>)}
+                    {activeSelectedGame.stage==="playoffs" && regulationPeriods<10 &&
+                      <option value={regulationPeriods+1}>Overtime · 3-on-3</option>}
                   </select>
                 </label>
 
                 <label>
-                  <span style={{ display: "block", fontSize: "12px", marginBottom: "6px" }}>Recorded Action</span>
-                  <input
-                    type="text"
-                    disabled
-                    value={recordEventType === "goal" ? "GOAL (+1 Score)" : recordEventType === "penalty" ? `PENALTY (${recordPenaltyMinutes} MIN)` : "SAVE (+1 Shot Stopped)"}
-                    style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 12px", color: "var(--muted)", fontSize: "12px" }}
-                  />
+                  <span style={{ display: "block", fontSize: "12px", marginBottom: "6px" }}>Time remaining (MM:SS)</span>
+                  <input name="clock" key={recordEventPeriod} required pattern="[0-9]{1,2}:[0-5][0-9]"
+                    defaultValue={String(recordEventPeriod>regulationPeriods ? 5 : activeSelectedGame.periodMinutes ?? 20).padStart(2,"0")+":00"}
+                    style={{width:"100%",border:"1px solid #cbd5e1",padding:"8px",borderRadius:8}}/>
                 </label>
               </div>
 
               {recordEventMsg && (
-                <p style={{ fontSize: "12px", color: "#f87171", margin: "0 0 12px" }}>{recordEventMsg}</p>
+                <p style={{ fontSize: "12px", color: "#b42318", margin: "0 0 12px" }}>{recordEventMsg}</p>
               )}
 
               <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end" }}>
                 <button type="button" onClick={() => setShowRecordPlayModal(false)} className="button button-outline" style={{ fontSize: "12px" }}>
                   Cancel
                 </button>
-                <button type="submit" disabled={recordEventPending} className="button primary" style={{ fontSize: "12px", fontWeight: 700 }}>
-                  {recordEventPending ? "Recording…" : recordEventType === "goal" ? "Save Goal Event" : "Save Goalie Save"}
+                <button type="submit" disabled={recordEventPending || activeSelectedGame.status!=="in_progress"} className="button primary" style={{ fontSize: "12px", fontWeight: 700 }}>
+                  {recordEventPending ? "Recording…" : recordEventType === "goal" ? "Save Goal Event" : "Save penalty"}
                 </button>
               </div>
             </form>
@@ -3453,11 +3289,11 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
 
       {/* MODAL 10: Bulk Team & Roster Importer Modal per Mark Meeting */}
       {showBulkRosterModal && (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.8)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: "20px" }}>
-          <div style={{ background: "#0c1822", border: `2px solid ${primaryColor}`, borderRadius: "14px", padding: "24px", maxWidth: "620px", width: "100%", maxHeight: "90vh", overflowY: "auto" }}>
+        <div data-modal role="dialog" aria-modal="true" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.8)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: "20px" }}>
+          <div style={{ background: "#ffffff", border: `2px solid #155bc4`, borderRadius: "14px", padding: "24px", maxWidth: "620px", width: "100%", maxHeight: "90vh", overflowY: "auto" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
-              <h3 style={{ margin: 0, fontSize: "17px" }}>⚡ Bulk Import Teams &amp; Player Rosters</h3>
-              <button type="button" onClick={() => setShowBulkRosterModal(false)} style={{ background: "none", border: "none", color: "var(--muted)", cursor: "pointer", fontSize: "16px" }}>✕</button>
+              <h3 style={{ margin: 0, fontSize: "17px" }}>Import roster</h3>
+              <button type="button" onClick={() => setShowBulkRosterModal(false)} style={{ background: "none", border: "none", color: "var(--muted)", cursor: "pointer", fontSize: "16px" }}>Close</button>
             </div>
             <p style={{ margin: "0 0 16px", fontSize: "12px", color: "var(--muted)" }}>
               Upload or paste CSV entries to quickly register clubs and assign athlete rosters in one operation.
@@ -3471,7 +3307,7 @@ export function LeagueAdminShell({ data, initialTab = "overview", children }: Le
                   value={bulkRosterDivisionId}
                   onChange={(e) => setBulkRosterDivisionId(e.target.value)}
                   required
-                  style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "8px 12px", color: "#f0f4f8", fontSize: "13px" }}
+                  style={{ width: "100%", background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "8px 12px", color: "#182433", fontSize: "13px" }}
                 >
                   {divisions.map((d) => (
                     <option key={d.id} value={d.id}>{d.name} ({d.season_name})</option>
@@ -3491,7 +3327,7 @@ Harbour Wolves, Sidney Crosby, 87, F, crosby@example.com
 Harbour Wolves, Kris Letang, 58, D, letang@example.com
 Harbour Wolves, Tristan Jarry, 35, G, jarry@example.com`);
                   }}
-                  style={{ background: "none", border: "none", color: primaryColor, cursor: "pointer", fontSize: "11.5px", textDecoration: "underline" }}
+                  style={{ background: "none", border: "none", color: "#155bc4", cursor: "pointer", fontSize: "11.5px", textDecoration: "underline" }}
                 >
                   Load Sample Template
                 </button>
@@ -3503,11 +3339,14 @@ Harbour Wolves, Tristan Jarry, 35, G, jarry@example.com`);
                 placeholder="Team Name, Player Name, Jersey, Position, Email&#10;e.g. Northline HC, Connor McDavid, 97, F, mcdavid@example.com"
                 rows={8}
                 required
-                style={{ width: "100%", background: "#081017", border: "1px solid #1e3347", borderRadius: "8px", padding: "10px 12px", color: "#f0f4f8", fontSize: "12.5px", fontFamily: "monospace", resize: "vertical", boxSizing: "border-box" }}
+                style={{ width: "100%", background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "8px", padding: "10px 12px", color: "#182433", fontSize: "12.5px", fontFamily: "monospace", resize: "vertical", boxSizing: "border-box" }}
               />
 
+              {!bulkRosterDivisionId && <p role="alert">Create a division before importing a roster.</p>}
+              <p aria-live="polite">{preview.teamCount} {preview.teamCount===1?"team":"teams"} · {preview.rows.length} {preview.rows.length===1?"player":"players"}</p>
+              {preview.errors.map(msg=><p role="alert" key={msg}>{msg}</p>)}
               {bulkRosterMsg && (
-                <p style={{ fontSize: "12.5px", color: bulkRosterMsg.success ? "#10b981" : "#f87171", margin: "10px 0", fontWeight: 600 }}>
+                <p style={{ fontSize: "12.5px", color: bulkRosterMsg.success ? "#087548" : "#b42318", margin: "10px 0", fontWeight: 600 }}>
                   {bulkRosterMsg.text}
                 </p>
               )}
@@ -3516,8 +3355,8 @@ Harbour Wolves, Tristan Jarry, 35, G, jarry@example.com`);
                 <button type="button" onClick={() => setShowBulkRosterModal(false)} className="button button-outline" style={{ fontSize: "12px" }}>
                   Cancel
                 </button>
-                <button type="submit" disabled={bulkRosterPending} className="button primary" style={{ fontSize: "12px", fontWeight: 700 }}>
-                  {bulkRosterPending ? "Importing Roster Data…" : "Start Bulk Import"}
+                <button type="submit" disabled={bulkRosterPending || !bulkRosterDivisionId || !preview.rows.length || !!preview.errors.length} className="button primary" style={{ fontSize: "12px", fontWeight: 700 }}>
+                  {bulkRosterPending ? "Importing Roster Data…" : "Import roster"}
                 </button>
               </div>
             </form>

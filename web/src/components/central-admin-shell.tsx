@@ -44,18 +44,18 @@ export function CentralAdminShell({
   };
 
   const navTabs = [
-    ...(!isLeagueAdminOnly ? [{ key: "organizations", label: "Organizations", icon: "🏢" }] : []),
-    { key: "leagues", label: isLeagueAdminOnly ? "My League" : "Leagues & Domains", icon: "🏆", badge: initialLeagues.length },
-    ...(showUserSettings ? [{ key: "users", label: "Users & Access", icon: "👥" }] : []),
-    { key: "settings", label: "Admin Settings", icon: "⚙️" },
+    ...(!isLeagueAdminOnly ? [{ key: "organizations", label: "Organizations", icon: "" }] : []),
+    { key: "leagues", label: isLeagueAdminOnly ? "My League" : "Leagues & Domains", icon: "", badge: initialLeagues.length },
+    ...(showUserSettings ? [{ key: "users", label: "Users & Access", icon: "" }] : []),
+    ...(!isLeagueAdminOnly ? [{ key: "settings", label: "Settings", icon: "" }] : []),
   ];
 
   return (
-    <div
+    <div className="admin-light"
       style={{
         minHeight: "100vh",
-        background: "#060d13",
-        color: "#f0f4f8",
+        background: "#ffffff",
+        color: "#182433",
         width: "100%",
       }}
     >
@@ -65,15 +65,15 @@ export function CentralAdminShell({
           position: "sticky",
           top: 0,
           zIndex: 40,
-          background: "#081017",
+          background: "#ffffff",
           boxShadow: "0 4px 20px rgba(0, 0, 0, 0.4)",
         }}
       >
         {/* 1. Top Header Row (Logo, Title, Tools & Settings) */}
         <header
           style={{
-            background: "#081017",
-            borderBottom: "1px solid #162634",
+            background: "#ffffff",
+            borderBottom: "1px solid #dce3eb",
           }}
         >
         <div
@@ -91,34 +91,17 @@ export function CentralAdminShell({
         >
         {/* Left: Brand Crest & Admin Console Title */}
         <div style={{ display: "flex", alignItems: "center", gap: "12px", minWidth: 0 }}>
-          <div
-            style={{
-              width: "38px",
-              height: "38px",
-              borderRadius: "8px",
-              background: "#c7f450",
-              color: "#081017",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              fontWeight: 900,
-              fontSize: "18px",
-              flexShrink: 0,
-            }}
-          >
-            ⚙
-          </div>
 
           <div style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
             <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-              <span style={{ fontSize: "15px", fontWeight: 800, color: "#ffffff" }}>
+              <span style={{ fontSize: "15px", fontWeight: 800, color: "#182433" }}>
                 PLAIONN Multi-League Admin
               </span>
               <span
                 style={{
                   fontSize: "10px",
                   fontWeight: 800,
-                  color: "#c7f450",
+                  color: "#155bc4",
                   letterSpacing: "0.5px",
                   background: "rgba(255, 255, 255, 0.06)",
                   padding: "3px 8px",
@@ -143,7 +126,7 @@ export function CentralAdminShell({
             style={{ fontSize: "12px", padding: "7px 14px", textDecoration: "none", whiteSpace: "nowrap" }}
             title="Open Public Front-End Website"
           >
-            Public Website ↗
+            Public Website
           </Link>
 
           <Link
@@ -156,15 +139,15 @@ export function CentralAdminShell({
 
           <button
             type="button"
-            onClick={() => setTab("settings")}
+            hidden={isLeagueAdminOnly} onClick={() => setTab("settings")}
             style={{
               display: "inline-flex",
               alignItems: "center",
               gap: "6px",
               padding: "7px 14px",
-              background: activeTab === "settings" ? "#c7f450" : "#101d27",
-              color: activeTab === "settings" ? "#081017" : "#f0f4f8",
-              border: "1px solid #1e3347",
+              background: activeTab === "settings" ? "#155bc4" : "#f7f9fc",
+              color: activeTab === "settings" ? "#ffffff" : "#182433",
+              border: "1px solid #cbd5e1",
               borderRadius: "8px",
               fontSize: "12.5px",
               fontWeight: 700,
@@ -174,7 +157,7 @@ export function CentralAdminShell({
             }}
             title="Admin Platform Settings"
           >
-            <span>⚙️</span>
+
             <span>Settings</span>
           </button>
         </div>
@@ -185,8 +168,8 @@ export function CentralAdminShell({
       <nav
         className="admin-nav-desktop"
         style={{
-          background: "#091219",
-          borderBottom: "1px solid #162634",
+          background: "#ffffff",
+          borderBottom: "1px solid #dce3eb",
         }}
       >
         <div
@@ -213,9 +196,9 @@ export function CentralAdminShell({
                 gap: "8px",
                 padding: "12px 18px",
                 border: "none",
-                borderBottom: isActive ? "3px solid #c7f450" : "3px solid transparent",
+                borderBottom: isActive ? "3px solid #155bc4" : "3px solid transparent",
                 background: "transparent",
-                color: isActive ? "#ffffff" : "#94a3b8",
+                color: isActive ? "#155bc4" : "#475569",
                 fontSize: "13px",
                 fontWeight: isActive ? 800 : 600,
                 cursor: "pointer",
@@ -232,8 +215,8 @@ export function CentralAdminShell({
                     padding: "1px 6px",
                     borderRadius: "10px",
                     fontWeight: 700,
-                    background: isActive ? "#c7f450" : "rgba(255,255,255,0.08)",
-                    color: isActive ? "#081017" : "var(--muted)",
+                    background: isActive ? "#155bc4" : "rgba(255,255,255,0.08)",
+                    color: isActive ? "#155bc4" : "var(--muted)",
                   }}
                 >
                   {item.badge}
@@ -255,9 +238,9 @@ export function CentralAdminShell({
             display: "inline-flex",
             alignItems: "center",
             gap: "8px",
-            background: "#101d27",
-            color: "#ffffff",
-            border: "1px solid #1e3347",
+            background: "#f7f9fc",
+            color: "#182433",
+            border: "1px solid #cbd5e1",
             borderRadius: "8px",
             padding: "8px 12px",
             fontSize: "13px",
@@ -268,7 +251,7 @@ export function CentralAdminShell({
           <span>☰</span>
           <span>Menu</span>
         </button>
-        <span style={{ fontSize: "13px", fontWeight: 700, color: "#c7f450" }}>
+        <span style={{ fontSize: "13px", fontWeight: 700, color: "#155bc4" }}>
           {navTabs.find((t) => t.key === activeTab)?.icon}{" "}
           {navTabs.find((t) => t.key === activeTab)?.label || "Platform Dashboard"}
         </span>
@@ -290,8 +273,8 @@ export function CentralAdminShell({
               width: "280px",
               maxWidth: "85vw",
               height: "100%",
-              background: "#081017",
-              borderRight: "1px solid #162634",
+              background: "#ffffff",
+              borderRight: "1px solid #dce3eb",
               padding: "18px 14px",
               display: "flex",
               flexDirection: "column",
@@ -300,13 +283,13 @@ export function CentralAdminShell({
             onClick={(e) => e.stopPropagation()}
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
-              <strong style={{ fontSize: "14px", color: "#c7f450" }}>Platform Dashboard</strong>
+              <strong style={{ fontSize: "14px", color: "#155bc4" }}>Platform Dashboard</strong>
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
-                style={{ background: "none", border: "none", color: "#94a3b8", fontSize: "20px", cursor: "pointer" }}
+                style={{ background: "none", border: "none", color: "#475569", fontSize: "20px", cursor: "pointer" }}
               >
-                ✕
+                Close
               </button>
             </div>
             {navTabs.map((item) => {
@@ -325,9 +308,9 @@ export function CentralAdminShell({
                     justifyContent: "space-between",
                     padding: "12px 14px",
                     borderRadius: "8px",
-                    border: isActive ? "1px solid #c7f450" : "1px solid transparent",
+                    border: isActive ? "1px solid #155bc4" : "1px solid transparent",
                     background: isActive ? "rgba(199, 244, 80, 0.12)" : "#0d1b24",
-                    color: isActive ? "#ffffff" : "#94a3b8",
+                    color: isActive ? "#155bc4" : "#475569",
                     fontSize: "14px",
                     fontWeight: isActive ? 800 : 600,
                     cursor: "pointer",
@@ -348,7 +331,7 @@ export function CentralAdminShell({
         {/* Tab 0: Organizations Portfolio Dashboard */}
         {activeTab === "organizations" && !isLeagueAdminOnly && (
           <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-            <div style={{ background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", padding: "24px" }}>
+            <div style={{ background: "#ffffff", border: "1px solid #dce3eb", borderRadius: "12px", padding: "24px" }}>
               <h2 style={{ margin: "0 0 6px", fontSize: "18px" }}>Organizations &amp; Portfolio Overview</h2>
               <p style={{ margin: "0 0 18px", fontSize: "13px", color: "var(--muted)" }}>
                 Consolidated multi-league portfolio metrics grouped by operator across the platform.
@@ -357,27 +340,27 @@ export function CentralAdminShell({
                 <button
                   type="button"
                   onClick={() => setTab("leagues")}
-                  style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "6px", width: "100%", textAlign: "left", cursor: "pointer", background: "#081017", border: "1px solid #162634", borderRadius: "10px", padding: "16px" }}
+                  style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "6px", width: "100%", textAlign: "left", cursor: "pointer", background: "#ffffff", border: "1px solid #dce3eb", borderRadius: "10px", padding: "16px" }}
                 >
                   <span style={{ fontSize: "12px", color: "var(--muted)", fontWeight: 600 }}>Live Leagues</span>
-                  <div style={{ fontSize: "26px", fontWeight: 900, color: "#c7f450", lineHeight: 1 }}>
+                  <div style={{ fontSize: "26px", fontWeight: 900, color: "#155bc4", lineHeight: 1 }}>
                     {initialLeagues.filter((l) => l.status !== "Demo" && l.status !== "Archived").length}
                   </div>
                 </button>
                 <button
                   type="button"
                   onClick={() => setTab("leagues")}
-                  style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "6px", width: "100%", textAlign: "left", cursor: "pointer", background: "#081017", border: "1px solid #162634", borderRadius: "10px", padding: "16px" }}
+                  style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "6px", width: "100%", textAlign: "left", cursor: "pointer", background: "#ffffff", border: "1px solid #dce3eb", borderRadius: "10px", padding: "16px" }}
                 >
                   <span style={{ fontSize: "12px", color: "var(--muted)", fontWeight: 600 }}>Registered Teams</span>
-                  <div style={{ fontSize: "26px", fontWeight: 900, color: "#f0f4f8", lineHeight: 1 }}>
+                  <div style={{ fontSize: "26px", fontWeight: 900, color: "#182433", lineHeight: 1 }}>
                     {initialLeagues.filter((l) => l.status !== "Demo" && l.status !== "Archived").reduce((s, l) => s + (l.teams || 0), 0)}
                   </div>
                 </button>
                 <button
                   type="button"
                   onClick={() => setTab("users")}
-                  style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "6px", width: "100%", textAlign: "left", cursor: "pointer", background: "#081017", border: "1px solid #162634", borderRadius: "10px", padding: "16px" }}
+                  style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "6px", width: "100%", textAlign: "left", cursor: "pointer", background: "#ffffff", border: "1px solid #dce3eb", borderRadius: "10px", padding: "16px" }}
                 >
                   <span style={{ fontSize: "12px", color: "var(--muted)", fontWeight: 600 }}>Demo / Sandbox Leagues</span>
                   <div style={{ fontSize: "26px", fontWeight: 900, color: "#c084fc", lineHeight: 1 }}>
@@ -396,7 +379,7 @@ export function CentralAdminShell({
                   </tr>
                 </thead>
                 <tbody>
-                  {initialLeagues.map((lg) => (
+                  {initialLeagues.filter(l=>l.status!=="Demo").map((lg) => (
                     <tr key={lg.id}>
                       <td style={{ fontWeight: 700 }}>{lg.name}</td>
                       <td><code>{lg.domain}</code></td>
@@ -424,7 +407,7 @@ export function CentralAdminShell({
             <AdminUsersManager leaguesList={initialLeagues.map((l) => l.name)} />
 
             {/* Embedded Roles & Permissions Matrix */}
-            <div className="panel" style={{ padding: "24px", background: "#0c1822", border: "1px solid #162634", borderRadius: "12px" }}>
+            <div className="panel" style={{ padding: "24px", background: "#ffffff", border: "1px solid #dce3eb", borderRadius: "12px" }}>
               <div style={{ marginBottom: "18px" }}>
                 <h3 style={{ margin: 0, fontSize: "16px" }}>Platform Access Control &amp; Roles Matrix</h3>
                 <p style={{ margin: "4px 0 0", fontSize: "12.5px", color: "var(--muted)" }}>
@@ -437,8 +420,8 @@ export function CentralAdminShell({
                   <div
                     key={item.role}
                     style={{
-                      background: "#081017",
-                      border: "1px solid #162634",
+                      background: "#ffffff",
+                      border: "1px solid #dce3eb",
                       borderRadius: "10px",
                       padding: "16px 18px",
                       display: "flex",
@@ -472,63 +455,63 @@ export function CentralAdminShell({
         )}
 
         {/* Tab 3: Admin Settings & System Overview */}
-        {activeTab === "settings" && (
+        {activeTab === "settings" && !isLeagueAdminOnly && (
           <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-            <div style={{ background: "#0c1822", border: "1px solid #162634", borderRadius: "12px", padding: "24px" }}>
+            <div style={{ background: "#ffffff", border: "1px solid #dce3eb", borderRadius: "12px", padding: "24px" }}>
               <h3 style={{ margin: "0 0 6px", fontSize: "16px" }}>Platform Environment &amp; System Settings</h3>
               <p style={{ margin: "0 0 20px", fontSize: "12.5px", color: "var(--muted)" }}>
                 Global SaaS configuration, multi-tenant isolation, and administrator session management.
               </p>
 
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "16px", marginBottom: "24px" }}>
-                <div style={{ background: "#081017", border: "1px solid #162634", borderRadius: "10px", padding: "16px" }}>
+                <div style={{ background: "#ffffff", border: "1px solid #dce3eb", borderRadius: "10px", padding: "16px" }}>
                   <span style={{ fontSize: "12px", color: "var(--muted)" }}>Platform Mode</span>
-                  <div style={{ fontSize: "18px", fontWeight: 800, color: "#c7f450", marginTop: "4px" }}>
+                  <div style={{ fontSize: "18px", fontWeight: 800, color: "#155bc4", marginTop: "4px" }}>
                     Multi-Tenant SaaS
                   </div>
                   <span style={{ fontSize: "11px", color: "var(--muted)" }}>Independent subdomains and custom domains supported</span>
                 </div>
 
-                <div style={{ background: "#081017", border: "1px solid #162634", borderRadius: "10px", padding: "16px" }}>
+                <div style={{ background: "#ffffff", border: "1px solid #dce3eb", borderRadius: "10px", padding: "16px" }}>
                   <span style={{ fontSize: "12px", color: "var(--muted)" }}>Registered Leagues</span>
-                  <div style={{ fontSize: "18px", fontWeight: 800, color: "#38bdf8", marginTop: "4px" }}>
-                    {initialLeagues.length} Active
+                  <div style={{ fontSize: "18px", fontWeight: 800, color: "#075f99", marginTop: "4px" }}>
+                    {initialLeagues.filter(l=>l.status==="Active").length} Active
                   </div>
                   <span style={{ fontSize: "11px", color: "var(--muted)" }}>With isolated database scoping &amp; season settings</span>
                 </div>
 
-                <div style={{ background: "#081017", border: "1px solid #162634", borderRadius: "10px", padding: "16px" }}>
+                <div style={{ background: "#ffffff", border: "1px solid #dce3eb", borderRadius: "10px", padding: "16px" }}>
                   <span style={{ fontSize: "12px", color: "var(--muted)" }}>Administrator Role</span>
-                  <div style={{ fontSize: "18px", fontWeight: 800, color: showUserSettings ? "#ef4444" : "#10b981", marginTop: "4px" }}>
+                  <div style={{ fontSize: "18px", fontWeight: 800, color: showUserSettings ? "#ef4444" : "#087548", marginTop: "4px" }}>
                     {showUserSettings ? "Super Admin" : "League Commissioner"}
                   </div>
                   <span style={{ fontSize: "11px", color: "var(--muted)" }}>Authorized for cross-league governance</span>
                 </div>
               </div>
 
-              <div style={{ borderTop: "1px solid #162634", paddingTop: "18px", marginTop: "18px", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "16px" }}>
-                <div style={{ background: "#081017", border: "1px solid #162634", borderRadius: "10px", padding: "16px" }}>
-                  <h4 style={{ margin: "0 0 6px", fontSize: "14px", color: "#c7f450" }}>Administration → Recovery</h4>
+              <div style={{ borderTop: "1px solid #dce3eb", paddingTop: "18px", marginTop: "18px", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "16px" }}>
+                <div style={{ background: "#ffffff", border: "1px solid #dce3eb", borderRadius: "10px", padding: "16px" }}>
+                  <h4 style={{ margin: "0 0 6px", fontSize: "14px", color: "#155bc4" }}>Administration Recovery</h4>
                   <p style={{ margin: "0 0 10px", fontSize: "12px", color: "var(--muted)", lineHeight: 1.5 }}>
                     Staging restore verification: reconcile league ({initialLeagues.length}), user, game, and payment counts before launch and confirm historical records open cleanly.
                   </p>
-                  <span className="badge" style={{ fontSize: "10.5px", background: "rgba(16, 185, 129, 0.16)", color: "#10b981" }}>
+                  <span className="badge" style={{ fontSize: "10.5px", background: "rgba(16, 185, 129, 0.16)", color: "#087548" }}>
                     Backup &amp; Restore Checklist Ready
                   </span>
                 </div>
 
-                <div style={{ background: "#081017", border: "1px solid #162634", borderRadius: "10px", padding: "16px" }}>
-                  <h4 style={{ margin: "0 0 6px", fontSize: "14px", color: "#38bdf8" }}>Administration → AI Assistant</h4>
+                <div style={{ background: "#ffffff", border: "1px solid #dce3eb", borderRadius: "10px", padding: "16px" }}>
+                  <h4 style={{ margin: "0 0 6px", fontSize: "14px", color: "#075f99" }}>Administration AI Assistant</h4>
                   <p style={{ margin: "0 0 10px", fontSize: "12px", color: "var(--muted)", lineHeight: 1.5 }}>
                     Permission-scoped read-only queries (missing waivers, unpaid balances, available officials) and preview-confirmed drafts for scheduling, rollover, and reminders.
                   </p>
-                  <span className="badge" style={{ fontSize: "10.5px", background: "rgba(56, 189, 248, 0.16)", color: "#38bdf8" }}>
+                  <span className="badge" style={{ fontSize: "10.5px", background: "rgba(56, 189, 248, 0.16)", color: "#075f99" }}>
                     Preview &amp; Confirmation Enforced
                   </span>
                 </div>
               </div>
 
-              <div style={{ borderTop: "1px solid #162634", paddingTop: "18px", marginTop: "18px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
+              <div style={{ borderTop: "1px solid #dce3eb", paddingTop: "18px", marginTop: "18px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
                 <div>
                   <h4 style={{ margin: 0, fontSize: "14px" }}>Session &amp; Account Control</h4>
                   <p style={{ margin: "2px 0 0", fontSize: "12px", color: "var(--muted)" }}>
@@ -543,7 +526,7 @@ export function CentralAdminShell({
                     <button
                       type="submit"
                       className="button button-sm"
-                      style={{ fontSize: "12px", padding: "6px 14px", background: "rgba(239, 68, 68, 0.15)", color: "#f87171", border: "1px solid rgba(239, 68, 68, 0.3)", borderRadius: "6px", cursor: "pointer", fontWeight: 700 }}
+                      style={{ fontSize: "12px", padding: "6px 14px", background: "rgba(239, 68, 68, 0.15)", color: "#b42318", border: "1px solid rgba(239, 68, 68, 0.3)", borderRadius: "6px", cursor: "pointer", fontWeight: 700 }}
                     >
                       Sign Out
                     </button>

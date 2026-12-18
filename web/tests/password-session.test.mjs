@@ -49,3 +49,18 @@ test("rejects missing sessions and rejected fragment tokens", async () => {
 test("accepts a session established by the server callback", async () => {
   await establishPasswordSession({ getSession: async () => session }, "https://app.test/reset-password");
 });
+
+test("a failed PKCE exchange cannot reuse a different account", async () => {
+  await assert.rejects(establishPasswordSession({
+    initialize: async () => ({ error: new Error("expired") }),
+    getSession: async () => session,
+  }, "https://app.test/reset-password?code=expired"), { message: PASSWORD_LINK_ERROR });
+});
+
+test("rejects incomplete credentials before consulting the signed-in account", async () => {
+  for (const suffix of ["#refresh_token=alone", "?code=", "?error_code=otp_expired", "#access_token=&refresh_token="]) {
+    await assert.rejects(establishPasswordSession({
+      getSession: async () => session,
+    }, "https://app.test/reset-password" + suffix), { message: PASSWORD_LINK_ERROR });
+  }
+});

@@ -1,4 +1,5 @@
 "use server";
+import { captureInvite } from "@/lib/test-mode";
 
 import { randomUUID } from "node:crypto";
 import { headers } from "next/headers";
@@ -152,12 +153,14 @@ export async function addRosterSpotAction({
   }
 
   const access = await getAdminAccess();
-  if (!access.user || (!access.isPlatformAdmin && !access.canManageLeague(leagueId))) {
+  if (!access.user || !access.canManageTeam(entryId,leagueId)) {
     return { success: false, message: "Commissioner or team manager access is required." };
   }
 
   const db = createServiceClient();
   const cleanEmail = (email || "").trim().toLowerCase() || null;
+  const {data:team}=await db.from("team_entries").select("id").eq("id",entryId).eq("league_id",leagueId).single();
+  if (!team) return {success:false,message:"Choose a team in this league."};
   const token = randomUUID();
   const now = new Date().toISOString();
 
@@ -197,7 +200,7 @@ export async function addRosterSpotAction({
       const origin = await getOrigin();
       const claimUrl = `${origin}/claim?token=${token}`;
       try {
-        await db.auth.admin.inviteUserByEmail(cleanEmail, {
+        if (!await captureInvite(leagueId,cleanEmail,claimUrl)) await db.auth.admin.inviteUserByEmail(cleanEmail, {
           redirectTo: claimUrl,
           data: { display_name: cleanName, claim_token: token },
         });
@@ -235,12 +238,12 @@ export async function updateAndResendSpotInviteAction({
   }
 
   const access = await getAdminAccess();
-  if (!access.user || (!access.isPlatformAdmin && !access.canManageLeague(leagueId))) {
+  if (!access.user || !access.canManageTeam(entryId,leagueId)) {
     return { success: false, message: "Commissioner or team manager access is required." };
   }
 
   const spot = await findPendingSpotById(spotId);
-  if (!spot || spot.status !== "invited") {
+  if (!spot || spot.entryId!==entryId || spot.leagueId!==leagueId || spot.status !== "invited") {
     return { success: false, message: "Pending roster spot not found or already claimed." };
   }
 
@@ -269,7 +272,7 @@ export async function updateAndResendSpotInviteAction({
   const origin = await getOrigin();
   const claimUrl = `${origin}/claim?token=${newToken}`;
   try {
-    await db.auth.admin.inviteUserByEmail(cleanEmail, {
+    if (!await captureInvite(leagueId,cleanEmail,claimUrl)) await db.auth.admin.inviteUserByEmail(cleanEmail, {
       redirectTo: claimUrl,
       data: { display_name: spot.name, claim_token: newToken },
     });
@@ -294,12 +297,12 @@ export async function removePendingSpotAction({
   leagueId: string;
 }): Promise<CaptainActionResult> {
   const access = await getAdminAccess();
-  if (!access.user || (!access.isPlatformAdmin && !access.canManageLeague(leagueId))) {
+  if (!access.user || !access.canManageTeam(entryId,leagueId)) {
     return { success: false, message: "Commissioner or team manager access is required." };
   }
 
   const db = createServiceClient();
-  const { error } = await db.from("league_announcements").delete().eq("id", spotId);
+  const { error } = await db.from("league_announcements").delete().eq("id", spotId).eq("league_id",leagueId).eq("team_entry_id",entryId).eq("title",PENDING_SPOT_TITLE);
   if (error) return { success: false, message: error.message };
 
   revalidatePath(`/teams/${entryId}`);
@@ -485,7 +488,7 @@ export async function approveJoinRequestAction({
   matchedSpotId?: string | null;
 }): Promise<CaptainActionResult> {
   const access = await getAdminAccess();
-  if (!access.user || (!access.isPlatformAdmin && !access.canManageLeague(leagueId))) {
+  if (!access.user || !access.canAdministerLeague(leagueId)) {
     return { success: false, message: "Commissioner or team manager access is required." };
   }
 
@@ -592,7 +595,7 @@ export async function declineJoinRequestAction({
   leagueId: string;
 }): Promise<CaptainActionResult> {
   const access = await getAdminAccess();
-  if (!access.user || (!access.isPlatformAdmin && !access.canManageLeague(leagueId))) {
+  if (!access.user || !access.canAdministerLeague(leagueId)) {
     return { success: false, message: "Commissioner or team manager access is required." };
   }
 
@@ -624,7 +627,7 @@ export async function bringBackSeasonRosterAction({
   leagueId: string;
 }): Promise<CaptainActionResult> {
   const access = await getAdminAccess();
-  if (!access.user || (!access.isPlatformAdmin && !access.canManageLeague(leagueId))) {
+  if (!access.user || !access.canAdministerLeague(leagueId)) {
     return { success: false, message: "Commissioner or team manager access is required." };
   }
 
@@ -739,8 +742,8 @@ export async function grantClearanceOverrideAction({
   reason: string;
 }): Promise<CaptainActionResult> {
   const access = await getAdminAccess();
-  if (!access.user) {
-    return { success: false, message: "Sign in required." };
+  if (!access.user || !access.canAdministerLeague(leagueId)) {
+    return { success: false, message: "Commissioner access required." };
   }
 
   const supabase = createServiceClient();

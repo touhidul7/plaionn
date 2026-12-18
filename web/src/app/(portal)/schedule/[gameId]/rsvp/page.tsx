@@ -88,27 +88,17 @@ export default async function GameRsvpPage({
     currentNote?: string;
   }[] = [];
 
-  if (canManage) {
-    // Commissioners and captains can update attendance for any player on either roster
-    for (const r of allGameRecords) {
+  const [homeAccess,awayAccess] = await Promise.all([
+    supabase.rpc("can_manage_team_entry",{target_entry:fixture.home_entry_id}),
+    supabase.rpc("can_manage_team_entry",{target_entry:fixture.away_entry_id}),
+  ]);
+  for (const r of allGameRecords) {
+    const teamAccess = homeRecords.includes(r) ? homeAccess : awayAccess;
+    if (teamAccess.data === true || ownedPlayerIds.has(r.player_id)) {
       rsvpEligiblePlayers.push({
-        id: r.player_id,
-        name: `${r.display_name} (#${r.jersey_number ?? "—"})`,
-        currentStatus: r.rsvp_status,
-        currentNote: r.note,
+        id:r.player_id, name:r.display_name+" (#"+(r.jersey_number ?? "—")+")",
+        currentStatus:r.rsvp_status, currentNote:r.note,
       });
-    }
-  } else {
-    // Regular players can update their own player profile(s)
-    for (const r of allGameRecords) {
-      if (ownedPlayerIds.has(r.player_id)) {
-        rsvpEligiblePlayers.push({
-          id: r.player_id,
-          name: `${r.display_name} (#${r.jersey_number ?? "—"})`,
-          currentStatus: r.rsvp_status,
-          currentNote: r.note,
-        });
-      }
     }
   }
 
@@ -150,7 +140,7 @@ export default async function GameRsvpPage({
             <PlayerRsvpForm
               gameId={gameId}
               players={rsvpEligiblePlayers}
-              isCaptainOrCommissioner={canManage}
+              isCaptainOrCommissioner={canManage || homeAccess.data===true || awayAccess.data===true}
             />
           ) : (
             <section className="panel" style={{ opacity: 0.85 }}>
